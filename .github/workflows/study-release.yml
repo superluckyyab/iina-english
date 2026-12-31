@@ -1,0 +1,107 @@
+name: Study Release DMG
+on:
+  push:
+    branches: [feature/video-study]
+    paths: [.github/workflows/study-release.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: 200fac79e9a2b5d347d906a05f6122dc0ac04416
+  TAG: v1.5.3-study.1
+  DMG: IINA-1.5.3-study.1-universal.dmg
+jobs:
+  package:
+    runs-on: xcode-27
+    outputs:
+      image: ${{ steps.image.outputs.artifact-id }}
+      checksum: ${{ steps.checksum.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify source and install dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          ./other/download_libs.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Release
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+        run: |
+          xcodebuild -project iina.xcodeproj -scheme iina -derivedDataPath . \
+            -configuration Release ONLY_ACTIVE_ARCH=NO 'ARCHS=arm64 x86_64' build
+      - name: Create and verify disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          mount=$(mktemp -d)
+          ditto Build/Products/Release/IINA.app "$stage/IINA.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "IINA Study 1.5.3" -srcfolder "$stage" -format UDZO "$DMG"
+          hdiutil verify "$DMG"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$DMG"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/IINA.app"
+          info="$app/Contents/Info.plist"
+          read_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$info"; }
+          config=$(read_key com.colliderli.iina.build.configuration)
+          commit=$(read_key com.colliderli.iina.build.commit)
+          echo "Configuration=$config Source=$commit Version=$(read_key CFBundleShortVersionString) Build=$(read_key CFBundleVersion)"
+          test "$config" = Release
+          test "$commit" = "$SOURCE"
+          test "$(read_key CFBundleShortVersionString)" = 1.5.3
+          exe="$app/Contents/MacOS/$(read_key CFBundleExecutable)"
+          lipo -archs "$exe"
+          lipo -verify_arch arm64 x86_64 "$exe"
+          codesign --verify --deep --strict --all-architectures --verbose=1 "$app"
+          codesign -dv --verbose=2 "$app" 2>&1 | tee signature.txt
+          grep -q '^Signature=adhoc' signature.txt
+          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          shasum -a 256 -c "$DMG.sha256"
+      - uses: actions/upload-artifact@v7
+        id: image
+        with:
+          name: IINA-Study-Release
+          path: ${{ env.DMG }}
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        id: checksum
+        with:
+          name: IINA-Study-SHA256
+          path: ${{ env.DMG }}.sha256
+          archive: false
+          if-no-files-found: error
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Attach verified assets to an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.package.outputs.image }}
+          CHECKSUM: ${{ needs.package.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/actions/artifacts/$IMAGE/zip" > "$DMG"
+          gh api "$repo/actions/artifacts/$CHECKSUM/zip" > "$DMG.sha256"
+          sha256sum -c "$DMG.sha256"
+          digest=$(sha256sum "$DMG" | cut -d' ' -f1)
+          echo "SHA256=$digest"
+          id=$(gh api "$repo/releases" -F draft=true -f tag_name="$TAG" -f target_commitish="$SOURCE" \
+            -f name="IINA Study 1.5.3 (185) – Universal" \
+            -f body="Release build of $SOURCE for arm64 and x86_64. Ad hoc signed, not notarized. SHA256: $digest" --jq .id)
+          test "$(gh api "$repo/releases/$id" --jq .draft)" = true
+          for f in "$DMG" "$DMG.sha256"; do
+            gh api --method POST "https://uploads.github.com/$repo/releases/$id/assets?name=$f" \
+              -H 'Content-Type: application/octet-stream' --input "$f" --jq '[.name,.state,.size,.digest]'
+          done
+          gh api "$repo/releases/$id" --jq '[.html_url,.draft,.target_commitish,.assets[].digest]'
+          test "$(gh api "$repo/releases/$id" --jq '.assets[] | select(.name|endswith(".dmg")) | .digest')" = "sha256:$digest"

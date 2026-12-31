@@ -6,6 +6,7 @@ permissions:
 on:
   push:
       branches: [develop, feature/video-study]
+      paths-ignore: [.github/workflows/study-release.yml]
   pull_request:
       branches: [develop]
 
