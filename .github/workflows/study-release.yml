@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE: 200fac79e9a2b5d347d906a05f6122dc0ac04416
+  SOURCE: e61432b449ccb941977e142f1309d7874b56cad0
   TAG: v1.5.3-study.1
   DMG: IINA-1.5.3-study.1-universal.dmg
 jobs:
