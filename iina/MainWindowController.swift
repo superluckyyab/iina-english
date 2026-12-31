@@ -81,6 +81,7 @@ class MainWindowController: PlayerWindowController {
 
 
   var videoViewContainer: NSView!
+  private var studyPanel: StudyPanel?
   var titleBarView: Titlebar!
   var titleBarHeightConstraint: NSLayoutConstraint!
 
@@ -577,6 +578,7 @@ class MainWindowController: PlayerWindowController {
     addVideoViewToWindow()
     player.initVideo()
     videoView.postsFrameChangedNotifications = true
+    studyPanel = StudyPanel(player: player, host: cv, video: videoView)
 
     oscFloatingView.setupConstraints()
 
@@ -1256,6 +1258,7 @@ class MainWindowController: PlayerWindowController {
   }
 
   func windowWillClose(_ notification: Notification) {
+    studyPanel?.close()
     shouldApplyInitialWindowSize = true
     // Close PIP
     if pipStatus == .inPIP {

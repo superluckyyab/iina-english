@@ -62,6 +62,68 @@ return -1;\
 
 
 @implementation FFmpegController
+// Use a separate demuxer so indexing never seeks the playing mpv instance.
++ (NSArray<NSDictionary *> *)studyCues:(NSURL *)url stream:(NSInteger)index {
+  NSMutableArray *rows = [NSMutableArray array];
+  if (!url.isFileURL) return rows;
+  AVFormatContext *fmt = NULL;
+  AVCodecContext *ctx = NULL;
+  AVPacket *pkt = av_packet_alloc();
+  AVDictionary *options = NULL;
+  av_dict_set(&options, "protocol_whitelist", "file", 0);
+  if (!pkt || avformat_open_input(&fmt, url.fileSystemRepresentation, NULL, &options) < 0 ||
+      avformat_find_stream_info(fmt, NULL) < 0) goto cleanup;
+  if (index < 0) index = av_find_best_stream(fmt, AVMEDIA_TYPE_SUBTITLE, -1, -1, NULL, 0);
+  if (index < 0 || index >= fmt->nb_streams) goto cleanup;
+  AVStream *stream = fmt->streams[index];
+  const AVCodecParameters *par = stream->codecpar;
+  if (par->codec_type != AVMEDIA_TYPE_SUBTITLE) goto cleanup;
+  const AVCodec *codec = avcodec_find_decoder(par->codec_id);
+  if (!codec || !(ctx = avcodec_alloc_context3(codec)) ||
+      avcodec_parameters_to_context(ctx, par) < 0) goto cleanup;
+  ctx->pkt_timebase = stream->time_base;
+  if (avcodec_open2(ctx, codec, NULL) < 0) goto cleanup;
+  for (unsigned i = 0; i < fmt->nb_streams; i++)
+    if (i != index) fmt->streams[i]->discard = AVDISCARD_ALL;
+  while (rows.count < 100000 && av_read_frame(fmt, pkt) >= 0) {
+    @autoreleasepool {
+      if (pkt->stream_index == index && pkt->pts != AV_NOPTS_VALUE) {
+        AVSubtitle sub = {0};
+        int got = 0;
+        if (avcodec_decode_subtitle2(ctx, &sub, &got, pkt) >= 0 && got) {
+          double pts = pkt->pts * av_q2d(stream->time_base);
+          if (fmt->start_time != AV_NOPTS_VALUE && fmt->nb_streams > 1)
+            pts -= (double)fmt->start_time / AV_TIME_BASE;
+          double duration = pkt->duration * av_q2d(stream->time_base);
+          double start = pts + sub.start_display_time / 1000.;
+          double end = duration > 0 ? pts + duration : pts + sub.end_display_time / 1000.;
+          for (unsigned j = 0; j < sub.num_rects; j++) {
+            AVSubtitleRect *r = sub.rects[j];
+            const char *raw = r->text ?: r->ass;
+            if (!raw) continue;
+            if (!r->text) {
+              for (int k = 0; k < 8; k++) {
+                const char *comma = strchr(raw, ',');
+                if (!comma) break;
+                raw = comma + 1;
+              }
+            }
+            NSString *text = [NSString stringWithUTF8String:raw];
+            if (text.length) [rows addObject:@{@"start": @(start), @"end": @(end > start ? end : start+3), @"text": text}];
+          }
+        }
+        avsubtitle_free(&sub);
+      }
+      av_packet_unref(pkt);
+    }
+  }
+cleanup:
+  av_dict_free(&options);
+  av_packet_free(&pkt);
+  avcodec_free_context(&ctx);
+  avformat_close_input(&fmt);
+  return rows;
+}
 
 - (instancetype)init
 {

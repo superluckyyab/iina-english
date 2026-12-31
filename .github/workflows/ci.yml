@@ -5,7 +5,7 @@ permissions:
 
 on:
   push:
-      branches: [develop]
+      branches: [develop, feature/video-study]
   pull_request:
       branches: [develop]
 
@@ -16,9 +16,12 @@ jobs:
         include:
           - xcode: "27"
             deployment_target: ""
-    runs-on:  xcode-27
+    runs-on: ${{ github.ref == 'refs/heads/feature/video-study' && 'macos-latest' || 'xcode-27' }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Test study model
+        run: swiftc iina/StudyModel.swift Tests/Study/main.swift -o "$RUNNER_TEMP/study-tests" && "$RUNNER_TEMP/study-tests"
 
       - name: Install dependencies
         run: ./other/download_libs.sh $DOWNLOAD_LIBS_ARGS
@@ -29,7 +32,7 @@ jobs:
       - name: Build
         run: xcodebuild -project iina.xcodeproj ONLY_ACTIVE_ARCH=NO -scheme iina -derivedDataPath . -configuration Nightly ${{ matrix.deployment_target }}
         env:
-          DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+          DEVELOPER_DIR: ${{ github.ref == 'refs/heads/feature/video-study' && '/Applications/Xcode.app/Contents/Developer' || format('/Applications/Xcode_{0}.app/Contents/Developer', matrix.xcode) }}
 
       - name: Create DMG
         run: |

@@ -33,6 +33,7 @@
 
 
 @interface FFmpegController: NSObject
++ (nonnull NSArray<NSDictionary *> *)studyCues:(nonnull NSURL *)url stream:(NSInteger)index NS_SWIFT_NAME(studyCues(_:stream:));
 
 @property(nonatomic, weak) id<FFmpegControllerDelegate> _Nullable delegate;
 
