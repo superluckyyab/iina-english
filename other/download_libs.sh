@@ -1,6 +1,5 @@
 #!/bin/bash
 
-PROJECT_NAME='iina'
 
 # universal | arm64 | x86_64
 ARCH="universal"
@@ -175,16 +174,11 @@ universal | arm64 | x86_64)
 esac
 
 SCRIPT_PATH=$(realpath "$0")
-ROOT_PATH=$(dirname "$SCRIPT_PATH")
-
-if [[ $(basename "$ROOT_PATH") != "$PROJECT_NAME" ]]; then
-  while [[ "$ROOT_PATH" != "/" && $(basename "$ROOT_PATH") != "$PROJECT_NAME" ]]; do
-    ROOT_PATH=$(dirname "$ROOT_PATH")
-  done
-  if [[ "$ROOT_PATH" == "/" ]]; then
-    echo -e "${RED}Unable to find the root directory '$PROJECT_NAME' containing the script file.${NC}" >&2
-    exit 1
-  fi
+# A fork or worktree need not be checked out under the name "iina".
+ROOT_PATH=$(dirname "$(dirname "$SCRIPT_PATH")")
+if [[ ! -f "$ROOT_PATH/iina.xcodeproj/project.pbxproj" || ! -d "$ROOT_PATH/deps/include" ]]; then
+  echo -e "${RED}Invalid IINA project root: $ROOT_PATH${NC}" >&2
+  exit 1
 fi
 
 DEPS_PATH="$ROOT_PATH/deps"
