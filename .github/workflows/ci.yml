@@ -16,7 +16,7 @@ jobs:
         include:
           - xcode: "27"
             deployment_target: ""
-    runs-on: ${{ github.ref == 'refs/heads/feature/video-study' && 'macos-latest' || 'xcode-27' }}
+    runs-on:  xcode-27
     steps:
       - uses: actions/checkout@v7
 
@@ -32,7 +32,7 @@ jobs:
       - name: Build
         run: xcodebuild -project iina.xcodeproj ONLY_ACTIVE_ARCH=NO -scheme iina -derivedDataPath . -configuration Nightly ${{ matrix.deployment_target }}
         env:
-          DEVELOPER_DIR: ${{ github.ref == 'refs/heads/feature/video-study' && '/Applications/Xcode.app/Contents/Developer' || format('/Applications/Xcode_{0}.app/Contents/Developer', matrix.xcode) }}
+          DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
 
       - name: Create DMG
         run: |
