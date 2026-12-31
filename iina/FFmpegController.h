@@ -7,6 +7,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 
 
 @interface FFThumbnail: NSObject
@@ -34,6 +35,18 @@
 
 @interface FFmpegController: NSObject
 + (nonnull NSArray<NSDictionary *> *)studyCues:(nonnull NSURL *)url stream:(NSInteger)index NS_SWIFT_NAME(studyCues(_:stream:));
+
+/// Decodes the file itself and returns the frame displayed at the given
+/// second, without any mpv video filter or mask overlay applied to it.
++ (nullable CGImageRef)studyFrame:(nonnull NSURL *)url at:(double)seconds CF_RETURNS_RETAINED NS_SWIFT_NAME(studyFrame(_:at:));
+
+/// Decodes the file sequentially and hands the block one decoded frame every
+/// `interval` seconds between `start` and `end`. Returning NO from the block
+/// stops the scan early. Returns the number of sampled frames or a negative
+/// value when the file could not be decoded. Must be called off the main
+/// thread; the block runs on the same thread.
++ (NSInteger)studyScan:(nonnull NSURL *)url from:(double)start to:(double)end every:(double)interval
+                 block:(nonnull BOOL (^)(CGImageRef _Nonnull frame, double time))block NS_SWIFT_NAME(studyScan(_:from:to:every:block:));
 
 @property(nonatomic, weak) id<FFmpegControllerDelegate> _Nullable delegate;
 

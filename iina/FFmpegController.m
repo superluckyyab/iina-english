@@ -125,6 +125,156 @@ cleanup:
   return rows;
 }
 
+static void StudyFreeImageData(void *info, const void *data, size_t size) {
+  free((void *)data);
+}
+
+// Converts a decoded frame into an autoreleased CGImage through RGBA.
+static CGImageRef StudyCopyImage(AVFrame *frame, AVCodecContext *ctx) {
+  int w = frame->width, h = frame->height;
+  if (w <= 0 || h <= 0) return NULL;
+  struct SwsContext *sws = sws_getContext(w, h, frame->format, w, h, AV_PIX_FMT_RGBA,
+                                          SWS_BILINEAR, NULL, NULL, NULL);
+  if (!sws) return NULL;
+  size_t size = (size_t)w * h * 4;
+  uint8_t *buf = malloc(size);
+  if (!buf) { sws_freeContext(sws); return NULL; }
+  uint8_t *dst[4] = {buf, NULL, NULL, NULL};
+  int linesize[4] = {w * 4, 0, 0, 0};
+  sws_scale(sws, (const uint8_t *const *)frame->data, frame->linesize, 0, h, dst, linesize);
+  sws_freeContext(sws);
+  CGDataProviderRef provider = CGDataProviderCreateWithData(
+      NULL, buf, size, StudyFreeImageData);
+  CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+  CGImageRef image = CGImageCreate(w, h, 8, 32, w * 4, space,
+      kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast, provider, NULL, false,
+      kCGRenderingIntentDefault);
+  CGDataProviderRelease(provider);
+  CGColorSpaceRelease(space);
+  return image;
+}
+
+// Opens the file and returns a configured video decoder, or -1 on failure.
+static int StudyOpenVideo(NSURL *url, AVFormatContext **outFmt, AVCodecContext **outCtx) {
+  AVFormatContext *fmt = NULL;
+  AVCodecContext *ctx = NULL;
+  AVDictionary *options = NULL;
+  av_dict_set(&options, "protocol_whitelist", "file", 0);
+  if (avformat_open_input(&fmt, url.fileSystemRepresentation, NULL, &options) < 0 ||
+      avformat_find_stream_info(fmt, NULL) < 0) goto fail;
+  int index = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+  if (index < 0) goto fail;
+  AVStream *stream = fmt->streams[index];
+  const AVCodec *codec = avcodec_find_decoder(stream->codecpar->codec_id);
+  if (!codec || !(ctx = avcodec_alloc_context3(codec)) ||
+      avcodec_parameters_to_context(ctx, stream->codecpar) < 0 ||
+      avcodec_open2(ctx, codec, NULL) < 0) goto fail;
+  ctx->pkt_timebase = stream->time_base;
+  for (unsigned i = 0; i < fmt->nb_streams; i++)
+    if (i != index) fmt->streams[i]->discard = AVDISCARD_ALL;
+  av_dict_free(&options);
+  *outFmt = fmt;
+  *outCtx = ctx;
+  return index;
+fail:
+  av_dict_free(&options);
+  avcodec_free_context(&ctx);
+  avformat_close_input(&fmt);
+  return -1;
+}
+
++ (CGImageRef)studyFrame:(NSURL *)url at:(double)seconds {
+  if (!url.isFileURL || seconds < 0) return NULL;
+  AVFormatContext *fmt = NULL;
+  AVCodecContext *ctx = NULL;
+  int index = StudyOpenVideo(url, &fmt, &ctx);
+  if (index < 0) return NULL;
+  AVStream *stream = fmt->streams[index];
+  AVPacket *pkt = av_packet_alloc();
+  AVFrame *frame = av_frame_alloc();
+  AVFrame *best = av_frame_alloc();
+  CGImageRef image = NULL;
+  double tb = av_q2d(stream->time_base);
+  int64_t ts = (int64_t)(seconds / tb);
+  avformat_seek_file(fmt, index, INT64_MIN, ts, ts, 0);
+  avcodec_flush_buffers(ctx);
+  while (av_read_frame(fmt, pkt) >= 0) {
+    @autoreleasepool {
+      if (pkt->stream_index == index) {
+        avcodec_send_packet(ctx, pkt);
+        while (avcodec_receive_frame(ctx, frame) >= 0) {
+          int64_t raw = frame->best_effort_timestamp;
+          if (raw == AV_NOPTS_VALUE) continue;
+          double t = raw * tb;
+          if (t <= seconds + 0.02) {
+            av_frame_unref(best);
+            av_frame_move_ref(best, frame);
+          }
+          if (t > seconds + 0.5) goto done;
+        }
+      }
+      av_packet_unref(pkt);
+    }
+  }
+done:
+  if (best->width <= 0) av_frame_move_ref(best, frame);
+  if (best->width > 0) image = StudyCopyImage(best, ctx);
+  av_frame_free(&best);
+  av_frame_free(&frame);
+  av_packet_free(&pkt);
+  avcodec_free_context(&ctx);
+  avformat_close_input(&fmt);
+  return image;
+}
+
++ (NSInteger)studyScan:(NSURL *)url from:(double)start to:(double)end every:(double)interval
+                 block:(BOOL (^)(CGImageRef frame, double time))block {
+  if (!url.isFileURL || interval <= 0) return -1;
+  AVFormatContext *fmt = NULL;
+  AVCodecContext *ctx = NULL;
+  int index = StudyOpenVideo(url, &fmt, &ctx);
+  if (index < 0) return -1;
+  AVStream *stream = fmt->streams[index];
+  AVPacket *pkt = av_packet_alloc();
+  AVFrame *frame = av_frame_alloc();
+  double tb = av_q2d(stream->time_base);
+  if (start > 0.01) {
+    int64_t ts = (int64_t)(start / tb);
+    avformat_seek_file(fmt, index, INT64_MIN, ts, ts, 0);
+    avcodec_flush_buffers(ctx);
+  }
+  double next = start;
+  NSInteger sampled = 0;
+  BOOL running = YES;
+  while (running && av_read_frame(fmt, pkt) >= 0) {
+    @autoreleasepool {
+      if (pkt->stream_index == index) {
+        avcodec_send_packet(ctx, pkt);
+        while (running && avcodec_receive_frame(ctx, frame) >= 0) {
+          int64_t raw = frame->best_effort_timestamp;
+          if (raw == AV_NOPTS_VALUE) continue;
+          double t = raw * tb;
+          if (t >= end) { running = NO; break; }
+          if (t + 0.001 < next) continue;
+          CGImageRef image = StudyCopyImage(frame, ctx);
+          if (image) {
+            sampled++;
+            running = block(image, t);
+            CGImageRelease(image);
+          }
+          next = t + interval;
+        }
+      }
+      av_packet_unref(pkt);
+    }
+  }
+  av_frame_free(&frame);
+  av_packet_free(&pkt);
+  avcodec_free_context(&ctx);
+  avformat_close_input(&fmt);
+  return sampled;
+}
+
 - (instancetype)init
 {
   self = [super init];
