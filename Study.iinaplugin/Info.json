@@ -1,0 +1,1 @@
+{"name":"Study","author":{"name":"Local Study"},"identifier":"local.english.study","version":"1.6.2","entry":"main.js","sidebarTab":{"name":"Study"},"permissions":["show-osd","file-system","video-overlay"],"description":"Bilingual subtitle images, masks and clip playback"}

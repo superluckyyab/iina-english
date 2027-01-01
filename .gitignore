@@ -1,0 +1,13 @@
+.build/
+.DS_Store
+*.iinaplgz
+*.dmg
+*.log
+*.study.json
+SHA256SUMS
+Study.iinaplugin/model.bin
+Study.iinaplugin/frames
+Study.iinaplugin/media
+Study.iinaplugin/subs
+Study.iinaplugin/mirror
+Study.iinaplugin/speech

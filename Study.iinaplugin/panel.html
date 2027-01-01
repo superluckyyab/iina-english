@@ -1,0 +1,160 @@
+<!doctype html><html lang=en><meta charset=utf-8><style>
+:root{color-scheme:light dark;--ink:#18181b;--line:#0002;--soft:#0000000e;--selected:#ffffffcd;--list:#ffffff36}
+@media(prefers-color-scheme:dark){:root{--ink:#fffffff2;--line:#ffffff20;--soft:#ffffff12;--selected:#ffffff29;--list:#ffffff0b}}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:13px -apple-system,BlinkMacSystemFont,sans-serif;-webkit-user-select:none;overflow-wrap:anywhere}
+button,input,select{font:inherit;color:inherit;background:transparent;border:0;border-radius:6px;min-width:0}button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:5px;gap:5px;min-height:26px}
+button:hover,button:focus-visible{background:var(--soft)}button[aria-pressed=true],.current{background:var(--selected)}button:active{opacity:.6}
+svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.row,.seg{display:flex;align-items:center;gap:3px}.row{padding:4px 10px;flex-wrap:wrap}.seg{padding:2px;background:var(--soft);border-radius:8px;flex:1}.seg button{flex:1;padding:3px 6px;font-size:12px;white-space:nowrap;min-height:23px}
+header,section,article,.cue{border-bottom:1px solid var(--line)}header{padding:3px 0}section{padding:3px 0}time,small{font-size:11px;opacity:.72;font-variant-numeric:tabular-nums}header time{font-size:13px;font-weight:500;opacity:.95}
+select,input{background:var(--soft);border:1px solid var(--line);height:24px;padding:2px 5px;font-size:12px;flex:1}
+select{max-width:100%}.grow{flex:1}.list{background:var(--list)}article{padding:6px 12px}article .row{padding:2px 0}
+#note,#live,.empty{padding:5px 14px;font-size:12px;opacity:.78}#note:empty,#live:empty{display:none}.empty{text-align:center;padding:24px 10px}
+.cue{width:100%;padding:8px 12px;border-radius:0;align-items:baseline;justify-content:flex-start;text-align:left;white-space:pre-line;line-height:1.4}.cue time{flex:none;width:48px}
+.line{display:flex;gap:7px;align-items:center;margin:5px 0;line-height:1.4;-webkit-user-select:text}.line small{min-width:18px}.line img{max-width:calc(100% - 26px);height:auto}.line span{min-width:0}
+#tabs{margin:4px 11px 6px}#tabs button{min-height:25px}#tabs svg{width:16px}#live{white-space:pre-line}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid -webkit-focus-ring-color}
+@media(max-width:295px){.row{gap:1px;padding-inline:6px}.seg button{padding-inline:3px}article{padding-inline:8px}#tabs{margin-inline:6px}.wrap{flex-basis:100%}}
+body{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header,section{flex:none}main{overflow:auto;flex:1;min-height:0}
+#live{max-height:18vh;overflow:auto}#note{max-height:40px;overflow:auto}
+@media(max-height:360px){.row{padding-block:1px}header,section{padding-block:1px}#tabs{margin-block:1px}#note{padding-block:1px;max-height:24px}}
+@media(max-height:240px){body{display:block;overflow:auto}main{max-height:55vh}}
+#tip{position:fixed;z-index:99;pointer-events:none;max-width:96%;padding:4px 7px;border-radius:5px;background:Canvas;color:CanvasText;box-shadow:0 1px 5px #0004;font-size:11px}#tip:empty{display:none}#health{margin-inline:12px;overflow-wrap:anywhere}
+</style>
+<body><div id=tip></div><header><div class=row id=bar></div><small id=health></small><div id=note role=status></div><div class=seg id=tabs></div></header>
+<section id=tools></section><div id=live></div><main class=list></main>
+<script>
+const $=id=>document.getElementById(id),act=(k,x={})=>iina.postMessage('act',{k,...x}),on=(k,fn)=>iina.onMessage(k,x=>fn(JSON.parse(decodeURIComponent(x.value))))
+let b,active=-1,page=0,tick={t:0,d:0,live:''}
+const T=(en,zh)=>b.zh?zh:en
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const fmt=t=>Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0')
+const paths={
+translate:'M3 5h13M9 2v3M13 5Q12 13 3 17M6 9q2 4 6 6M12 22l5-13 5 13M14 18h6',
+auto:'M3 8V4h4M17 4h4v4M3 16v4h4M17 20h4v-4M12 6q1 5 6 6-5 1-6 6-1-5-6-6 5-1 6-6Z',
+rescan:'M20 9A8 8 0 1 0 20 15M20 3v6h-6',
+cancel:'M5 5l14 14M19 5L5 19',
+start:'M6 21V3h13l-4 5 4 5H6',
+end:'M6 3h12v18l-6-4-6 4ZM9 10h6m-3-3v6',
+sub:'M3 5h18v14H3ZM6 11h5m3 0h4M6 15h2m3 0h7',
+mask:'M3 8V4h4M17 4h4v4M3 16v4h4M17 20h4v-4M6 10h12v4H6Z',
+clips:'M4 7h16v14H4ZM7 3h10M10 11l5 3-5 3Z',
+import:'M3 19V7h7l2 2h9v10ZM12 2v4m-2-2 2 2 2-2',
+embedded:'M3 8l9-5 9 5-9 5ZM3 12l9 5 9-5M3 16l9 5 9-5',
+batch:'M4 6h16M4 12h7M4 18h7M17 11v8m-4-4h8',
+add:'M4 12h16M12 4v16',edit:'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
+ocr:'M3 8V4h4M17 4h4v4M3 16v4h4M17 20h4v-4M8 8h8m-4 0v8m-2 0h4',
+eye:'M2 12Q12-2 22 12 12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+lock:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+unlock:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0M12 14v3',
+del:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+play:'M7 4l13 8-13 8Z',loop:'M3 11V9q0-3 3-3h14l-3-3m3 3-3 3M21 13v2q0 3-3 3H4l3-3m-3 3 3 3',
+stop:'M5 5h14v14H5Z',source:'M3 7h5l2-3h4l2 3h5v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0'}
+paths.captions='M3 4h18v15H3ZM10 9a3 3 0 1 0 0 5m7-5a3 3 0 1 0 0 5'
+paths.transcript='M5 3h14v18H5ZM8 8h8m-8 4h8m-8 4h5'
+paths.next='M9 5l7 7-7 7'
+paths.gear='M10 2h4l1 3 3 1 3-1 2 4-3 3 3 3-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 3-3-3-3 2-4 3 1 3-1Z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0'
+document.addEventListener('keydown',e=>{
+ if(!b?.recording)return
+ const id=b.recording
+ if(!/^[a-z0-9]$/i.test(e.key)||!e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
+ e.preventDefault();act('bind',{id,v:'Ctrl+'+(e.shiftKey?'Shift+':'')+e.key.toLowerCase()})
+})
+function searchBooks(q){
+ $('results').innerHTML=Object.entries(b.library).filter(([id,row])=>id!==b.identity&&row.title.toLowerCase().includes(q.toLowerCase())).map(([id,row])=>btn('',(row.external?T('Import copy','导入副本'):T('Link library','关联资源'))+' · '+row.title+' · '+id.slice(-6),"act('link',{v:'"+id+"'})",null,(row.external?'↙ ':'')+esc(row.title)+' · '+id.slice(-6))).join('')
+}
+paths.off=paths.eye+'M3 3l18 18'
+function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>'}
+const attrs=t=>' title="'+esc(t)+'" aria-label="'+esc(t)+'"'
+function btn(k,label,fn,pressed,content=''){
+ if(!fn&&k===(b.start==null?'start':'end'))label+=' · '+b.prefs.split
+ return '<button'+attrs(label)+' onclick="'+esc(fn||"act('"+k+"')")+'"'+(pressed==null?'':' aria-pressed="'+pressed+'"')+'>'+(k?icon(k):'')+content+'</button>'
+}
+function update(){act('masks',{v:b.masks})}
+function assign(i,k){
+ const on=(b.masks[i].speechLang||b.masks[i].lang)!==k
+ for(const mask of b.masks)if((mask.speechLang||mask.lang)===k)mask.speechLang='none'
+ b.masks[i].speechLang=on?k:'none';update()
+}
+function change(i,k,v){const m=b.masks[i];m[k]=v;if(k==='name')m.named=true;if(k==='tag')m.tagged=true;update()}
+function add(){b.masks.push({id:String(Date.now()),name:'遮罩 '+(b.masks.length+1),tag:'英语',on:true,lock:false,r:[.1,.815-b.masks.length%5*.11,.8,.095]});update()}
+const empty=t=>'<div class=empty>'+t+'</div>'
+function lines(c){
+ const {mode,lang}=b.display
+ const labels={en:T('EN','英'),zh:T('ZH','中'),line1:'1',line2:'2'}
+ const keys=Object.keys(labels).filter(k=>c[k])
+ const body=l=>mode==='image'?
+ (l.img?'<img alt="'+T('Subtitle image','字幕原图')+'" loading=lazy src="data:image/jpeg;base64,'+l.img+'">':'<span>'+T('Timing only','仅时间')+'</span>'):
+ '<span>'+esc(l.s||T('No text','无文字'))+'</span>'
+ if(c.voice)return (b.prefs.transcript?'<div class=line>'+esc(c.s)+'</div>':'')+(mode==='text'?'':keys.filter(k=>lang==='both'||lang===k).map(k=>'<div class=line><small>'+labels[k]+'</small>'+body(c[k])+'</div>').join('')||empty(T('Assign EN / ZH masks, then use camera','指定中英文遮罩后点相机补截')))
+ if(!keys.length){
+ if(!c.timeOnly&&lang!=='both')return empty(T('No isolated line. Use the camera to retry.','暂无单语图，点相机补截'))
+ return '<div class=line>'+body(c)+'</div>'
+ }
+ return keys.filter(k=>lang==='both'||lang===k).map(k=>'<div class=line><small>'+labels[k]+'</small>'+body(c[k])+'</div>').join('')||'<small>'+T('No matching line','无对应字幕')+'</small>'
+}
+function status(c){
+ const msg=c.pending?T('Capturing…','正在取图…'):c.failure==='mask'?'':c.failure==='decode'?T('Frame unavailable. Check file or decoder.','解码失败，请检查文件与解码器'):c.failure==='unclassified'?T('No subtitle line detected','未检出字幕行'):c.failure==='scan'?T('Line scan unavailable','字幕检测不可用'):c.failure?T('Partial capture','部分取图失败'):!c.timeOnly&&!c.voice&&!c.en&&!c.zh&&!c.line1&&!c.line2?T('Legacy clip · retry with camera','旧卡可点相机补截'):''
+ return msg?'<small>'+msg+'</small>':''
+}
+function tab(i){page=i;document.querySelector('main').scrollTop=0;render()}
+function render(){
+ active=-1;document.documentElement.lang=b.zh?'zh-CN':'en'
+ $('bar').innerHTML='<time id=clock></time><span class=grow></span>'+
+ btn('auto',b.automatic?T('Disable auto scan','停用自动识别'):T('Enable auto scan','开启自动识别'),null,b.automatic)+btn('rescan',T('Rescan','重新识别'))+btn('cancel',T('Cancel scan','取消扫描'))+btn('gear',T('Settings','设置')+' · '+T('Open Study','打开学习侧栏')+' '+b.prefs.open,"tab(page===3?2:3)",page===3)+btn('translate',T('Switch to Simplified Chinese','切换至英文'),"act('locale')")
+ $('tabs').innerHTML=['sub','mask','clips'].map((k,i)=>btn(k,[T('Subtitles','字幕'),T('Masks','遮罩'),T('Clips','重点')][i],'tab('+i+')',page===i,i===2?' '+b.cards.length:'')).join('')
+ const source=T('Capture source','截图来源')
+ let tools='<div class=row>'+btn('start',b.start==null?T('Mark start','标记开始'):T('Reset start','重设起点'),null,null,b.start==null?'':fmt(b.start))+btn('end',T('Save clip and continue','结束并续标'))+'<span'+attrs(source)+'>'+icon('source')+'</span>'+'<select'+attrs(source)+' onchange="act(\'source\',{v:this.value})">'+[['all',T('All visible masks','全部启用遮罩')],['time',T('Time only','仅时间')],...b.masks.map(m=>[m.id,m.caption])].map(([id,name])=>'<option value="'+esc(id)+'" '+(id===b.source?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></div>'
+ tools+='<div class=row><small>'+T('Live speech','实时语音')+'</small>'+['en','zh'].map(k=>btn('',k==='en'?T('English speech','英语转写'):T('Chinese speech','中文转写'),"act('voice',{v:'"+k+"'})",b.voice===k,k==='en'?'EN':'ZH')).join('')+btn('captions',b.prefs.captions?T('Hide speech captions','隐藏语音字幕'):T('Show speech captions','显示语音字幕'),null,b.prefs.captions)+btn('transcript',b.prefs.transcript?T('Hide card transcripts','隐藏卡片转写'):T('Show card transcripts','显示卡片转写'),null,b.prefs.transcript)+'<span class=grow></span><small>'+esc(b.prefs.split)+'</small></div>'
+ let list=''
+ if(page===3){
+ tools=''
+ list='<article>'+T('Shortcuts','快捷键')+['split','open'].map(k=>'<div class=row><small class=grow>'+ (k==='split'?T('Mark / Split','连续切段'):T('Open Study','打开侧栏'))+'</small>'+btn('',T('Record shortcut','录入快捷键')+' · '+b.prefs[k],"act('record',{id:'"+k+"'})",b.recording===k,b.recording===k?'…':esc(b.prefs[k]))+btn('next',T('Next key','下一个按键'),"act('bind',{id:'"+k+"',v:'Ctrl+Shift+"+String.fromCharCode(97+(b.prefs[k].slice(-1).charCodeAt(0)-96)%26)+"'})")+'</div>').join('')+
+ btn('rescan',T('Restore defaults','恢复默认'),"act('defaults')")+ (b.conflict?T('Shortcut in use','快捷键冲突'):'')+'</article>'+
+ '<article>'+T('Blur','模糊强度')+' · '+b.prefs.sigma+'<input type=range min=5 max=100 value="'+b.prefs.sigma+'" onchange="act(\'sigma\',{v:this.value})"></article>'+
+ '<article>'+T('Storage','存储')+'<div class=row>'+[['',T('Local','本机')],['.',T('Beside video','视频旁')],['pick',T('Folder…','目录…')]].map(([k,t])=>btn('',t,"act('folder',{v:'"+k+"'})",k==='pick'?!!b.prefs.folder&&b.prefs.folder!=='.':b.prefs.folder===k,t)).join('')+'</div><small style="overflow-wrap:anywhere">'+esc(b.prefs.folder)+'</small></article>'+
+ '<article>'+btn('rescan',T('Refresh folder','刷新目录'),"act('refresh')")+'<input type=search placeholder="'+T('Find title to link','搜索标题并关联')+'" oninput="searchBooks(this.value)" onfocus="searchBooks(this.value)"><div id=results></div></article>'
+ }else
+ if(page===0){
+ tools+='<div class=row>'+btn('import',T('Import subtitles','导入字幕'))+btn('embedded',T('Read embedded track','读取内嵌轨'))+btn('batch',T('Create clips from subtitles','按字幕分段'))+'<span class=grow></span><small>'+b.subs.length+T(' cues',' 句')+'</small></div>'
+ list=b.subs.map(c=>'<button class=cue onclick="act(\'sub\',{t:'+c.a+'})"><time>'+fmt(c.a)+'</time><span>'+esc(c.s)+'</span></button>').join('')||empty(T('Import SRT, VTT or ASS','导入 SRT、VTT 或 ASS'))
+ }else if(page===1){
+ tools+='<div class=row>'+btn('add',T('Add mask','添加遮罩'),'add()')+btn('edit',b.edit?T('Finish editing','完成编辑'):T('Move and resize','移动和缩放'),null,b.edit)+btn('ocr',T('Scan selected masks','扫描选定遮罩'),"act('batch',{ocr:true})")+'</div>'
+ list=b.masks.map((m,i)=>'<article><div class=row>'+['name','tag'].map((k,j)=>'<input'+attrs(j?T('Tag','标签'):T('Name','名称'))+' value="'+esc(j?m.category:m.caption)+'" onchange="change('+i+',\''+k+'\',this.value)">').join('')+'</div><div class=row>'+['en','zh'].map(k=>btn('',k==='en'?T('English crop','英文截图'):T('Chinese crop','中文截图'),"assign("+i+",'"+k+"')",(m.speechLang||m.lang)===k,k.toUpperCase())).join('')+'<small class=grow>'+m.r.slice(2).map(n=>(100*n).toFixed(1)+'%').join(' × ')+'</small>'+btn(m.on?'eye':'off',m.on?T('Hide mask','隐藏遮罩'):T('Show mask','显示遮罩'),"change("+i+",'on',"+!m.on+")")+btn(m.lock?'lock':'unlock',m.lock?T('Unlock','解锁'):T('Lock','锁定'),"change("+i+",'lock',"+!m.lock+")")+btn('del',T('Delete mask','删除遮罩'),'b.masks.splice('+i+',1);update()')+'</div></article>').join('')||empty(T('No masks','暂无遮罩'))
+ }else{
+ function segment(key,pairs){return '<div class=seg>'+pairs.map(([id,label])=>btn('',label,"act('display',{"+key+":'"+id+"'})",b.display[key]===id,label)).join('')+'</div>'}
+ tools+='<div class=row>'+segment('mode',[['image',T('Original','字幕原图')],['text',T('OCR text','OCR 文字')]])+btn('loop',T('Loop clip','循环播放'),null,b.loop)+btn('stop',T('Exit clip playback','退出回放'))+'</div><div class=row>'+segment('lang',[['both',T('Both','双语')],['en',T('English','英文')],['zh',T('Chinese','中文')]])+'</div>'
+ list=b.cards.map((c,i)=>'<article><div class=row>'+btn('play',T('Play clip','播放片段')+' '+fmt(c.a),"act('play',{i:"+i+"})",null,fmt(c.a)+' – '+fmt(c.b))+'<small class=grow>'+esc(b.zh?c.type:({'自动':'Auto','手动':'Manual','字幕':'Subtitles'}[c.type]||c.type))+'</small>' +btn('source',T('Recapture from video','从视频补截'),"act('repair',{i:"+i+"})")+btn('del',T('Delete clip','删除片段'),"act('del',{i:"+i+"})")+'</div>'+status(c)+lines(c)+'</article>').reverse().join('')||empty(T('No clips yet','暂无片段'))
+ }
+ $('tools').innerHTML=tools;document.querySelector('main').innerHTML=list;if(page===3)searchBooks('');refresh()
+}
+function refresh(){
+ if(!b)return
+ $('health').textContent=[b.warning,tick.speechState].filter(Boolean).join(' · ')
+ const {t,d,live}=tick
+ $('clock').textContent=fmt(t);$('live').textContent=page===0&&!b.subs.length?live:''
+ if(page!==0)return
+ let i=b.subs.findIndex(c=>c.a<=t-d&&c.b>t-d)
+ if(i===active)return
+ let a=document.querySelector('main').children
+ if(a[active])a[active].classList.remove('current')
+ active=i;if(a[i]){a[i].classList.add('current');a[i].scrollIntoView({block:'nearest'})}
+}
+let hover
+document.addEventListener('mouseover',e=>{
+ const el=e.target.closest('[title]');clearTimeout(hover);$('tip').textContent=''
+ if(el)hover=setTimeout(()=>{if(el.isConnected){const r=el.getBoundingClientRect(),tip=$('tip');tip.textContent=el.title;tip.style.top=(r.bottom+28<innerHeight?r.bottom+3:r.top-27)+'px';tip.style.left=Math.max(2,Math.min(r.left,innerWidth-tip.offsetWidth-2))+'px'}},350)
+})
+document.addEventListener('mouseout',()=>{clearTimeout(hover);$('tip').textContent=''})
+document.addEventListener('focusin',e=>{if(e.target.matches('input,select'))act('focus',{v:true})})
+document.addEventListener('focusout',()=>act('focus',{v:false}))
+window.addEventListener('blur',()=>act('focus',{v:false}))
+on('book',v=>{
+ const el=document.activeElement
+ if(b&&b.identity===v.identity&&el?.matches('input[type=search],input:not([type]):not([readonly])')&&b.zh===v.zh){b=v;return}
+ b=v;render()
+})
+on('tick',v=>{tick=v;refresh()})
+on('note',x=>$('note').textContent=x)
+iina.postMessage('ready',{})
+</script></body></html>
