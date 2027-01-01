@@ -6,3 +6,6 @@
 *.study.json
 SHA256SUMS
 Study.iinaplugin/subs
+
+Study.iinaplugin/anchor
+Study.iinaplugin/model.bin

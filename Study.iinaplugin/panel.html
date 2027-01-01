@@ -15,7 +15,7 @@ small,time{opacity:.72;font-size:11px;font-variant-numeric:tabular-nums}
 p{padding:12px;text-align:center;opacity:.75;line-height:1.5}
 #extra:not(:empty){padding-top:7px}#msg{display:block;overflow-wrap:anywhere}
 </style>
-<header><div id=top class=row></div><div class=row><input type=search id=q><div id=tools class=row></div></div><div id=extra></div><small id=msg role=status></small></header><main id=rows></main>
+<header><div class=row><input id=titleQuery type=search><div id=find></div></div><div id=top class=row></div><div class=row><input type=search id=q><div id=tools class=row></div></div><div class=row><div class=row id=lines style="flex:1;gap:0"></div><button id=autoSync onclick="act('align')">Auto Sync</button><button id=timing onclick="$('adjust').hidden=!$('adjust').hidden"></button></div><div id=adjust hidden></div><div id=localFiles hidden style="max-height:130px;overflow:auto"></div><div id=access hidden><button id=web></button><div class=row><input type=password autocomplete=off id=apiKey placeholder="OpenSubtitles API key"><button id=setKey></button></div></div><div id=extra></div><small id=msg role=status></small></header><main id=rows></main>
 <script>
 const $=id=>document.getElementById(id),act=(k,x={})=>iina.postMessage('act',{k,...x}),on=(k,fn)=>iina.onMessage(k,x=>fn(JSON.parse(decodeURIComponent(x.value))))
 let b,active=-1,at=0,masks=false
@@ -51,10 +51,41 @@ function drawer(){
 }
 function render(){
  const p=b.prefs
+ $('lines').replaceChildren()
+ ;['','zh','en'].forEach((v,i)=>{
+ const el=document.createElement('button')
+ el.textContent=[T('Both','双语'),'中','EN'][i]
+ el.title=[T('Bilingual','双语'),T('Chinese only','仅中文'),T('English only','仅英文')][i]
+ el.setAttribute('aria-label',el.title);el.setAttribute('aria-pressed',(p.lines||'')===v)
+ el.onclick=()=>act('lines',{v});$('lines').append(el)
+ })
+ $('autoSync').textContent=T('Auto Sync','自动对时')
+ $('timing').textContent=b.sd.toFixed(2)+' s ▾'
+ $('timing').title=T('Subtitle and audio delay','字幕与音频延迟')
+ $('adjust').replaceChildren()
+ for(const target of ['sub','audio']){
+ const r=document.createElement('div');r.className='row'
+ const sub=target==='sub'
+ r.textContent=sub?T('Subs','字幕'):T('Audio','音频')
+ const add=(label,title,op,v)=>{const el=document.createElement('button');el.title=title;el.setAttribute('aria-label',title);el.textContent=label;el.onclick=()=>act('offset',{target,op,v});r.append(el)}
+ add('−',T('Earlier 0.1 s','提前 0.1 秒'),'step',-.1)
+ const field=document.createElement('input');field.type='number';field.step='0.1';field.value=(sub?b.sd:b.ad).toFixed(3);field.title=r.firstChild.textContent+' (s)';field.onchange=()=>act('offset',{target,v:field.valueAsNumber});r.append(field)
+ add('+',T('Later 0.1 s','延后 0.1 秒'),'step',.1)
+ add('0',T('Reset','重置'),'set',0);add('↶',T('Undo','撤销'),'undo')
+ $('adjust').append(r)
+ }
  document.documentElement.lang=T('en','zh-CN')
- $('top').innerHTML=btn('search',T('Find subtitles','查找字幕'))+btn('import',T('Import subtitles','导入字幕'))+
+ $('titleQuery').placeholder=T('Movie or series S01E01','电影名或剧名 S01E01')
+ $('titleQuery').setAttribute('aria-label',$('titleQuery').placeholder)
+ $('find').innerHTML=btn('search',T('Find subtitles by title','按片名查询'),null,'lookup()')
+ $('access').hidden=!p.online
+ $('web').textContent=T('Search OpenSubtitles ↗','OpenSubtitles 官网搜索 ↗')
+ $('web').title=T('Search by title in your browser','在浏览器中按片名搜索')
+ $('setKey').textContent=T('Use key','使用密钥')
+ $('top').innerHTML=btn('import',T('Import subtitles','导入字幕'),null,"$('localFiles').hidden=!$('localFiles').hidden")+
  '<select aria-label="'+T('Subtitle track','字幕轨')+'" onchange="act(\'pick\',{i:+this.value})"><option disabled selected>'+esc(b.subName||T('Choose subtitles','选择字幕'))+'</option>'+b.options.map((v,i)=>'<option value="'+i+'">'+esc(v)+'</option>').join('')+'</select>'+
- btn('online',p.online?T('Disable Commons','关闭在线搜索'):T('Search Commons by filename online','联网向 Commons 查询文件标题'),!!p.online)+btn('translate',T('Switch to Chinese','切换英文'),null,"act('locale')")
+ btn('online',p.online?T('Disable online search','关闭联网搜索'):T('Enable title search on OpenSubtitles and Commons','向 OpenSubtitles 和 Commons 联网查询片名'),!!p.online,"act('online',{v:$('titleQuery').value})")+btn('translate',T('Switch to Chinese','切换英文'),null,"act('locale')")
+ $('localFiles').innerHTML='<button onclick="act(\'import\');this.parentNode.hidden=true">'+T('Browse files…','浏览文件…')+'</button>'+b.options.map((v,i)=>b.files[i]?'<button onclick="act(\'pick\',{i:'+i+'});this.parentNode.hidden=true">'+esc(v)+'</button>':'').join('')
  $('q').placeholder=T('Search lines','搜索字幕');$('q').setAttribute('aria-label',$('q').placeholder)
  $('tools').innerHTML=btn('sentences',p.sentences?T('Disable sentence mode','关闭自动分段'):T('Auto-segment subtitles','按字幕自动分段'),!!p.sentences)+(p.sentences?btn('loop',T('Loop sentence','单句循环'),b.loop):'')+btn('mask',T('Masks','遮罩'),masks,'drawer()')
  $('extra').innerHTML=masks?'<div class=row>'+btn('add',T('Add mask','添加遮罩'),null,"alter("+b.masks.length+",'add')")+btn('edit',T('Move and resize','移动及缩放'),b.edit)+'</div>'+b.masks.map((v,i)=>'<div class=row><input value="'+esc(v.name)+'" onchange="alter('+i+',\'name\',this.value)">'+btn('eye',T('Visible','显示'),v.on,"alter("+i+",'on')")+btn(v.lock?'lock':'unlock',T('Lock','锁定'),v.lock,"alter("+i+",'lock')")+btn('del',T('Delete','删除'),null,"alter("+i+",'del')")+'</div>').join(''):''
@@ -63,7 +94,7 @@ function render(){
 function list(){
  active=-1
  const term=$('q').value.trim().toLowerCase()
- $('rows').innerHTML=b.subs.map((c,i)=>c.s.toLowerCase().includes(term)?'<button class=cue id=c'+i+' onclick="act(\'play\',{i:'+i+',identity:b.identity})"><time>'+fmt(c.a)+'</time><span>'+esc(c.s)+'</span></button>':'').join('')||'<p>'+(!b.subs.length?T('Find subtitles or import an SRT, VTT or ASS file.','点击放大镜查找字幕，或导入 SRT、VTT、ASS 文件。'):T('No matches','没有匹配的字幕'))+'</p>'
+ $('rows').innerHTML=b.subs.map((c,i)=>c.s.toLowerCase().includes(term)?'<button class=cue id=c'+i+' onclick="act(\'play\',{i:'+i+',identity:b.identity})"><time>'+fmt(Math.max(0,c.a+b.sd))+'</time><span>'+esc(c.s)+'</span></button>':'').join('')||'<p>'+(!b.subs.length?T('Enter a title above or import subtitles. Enable the globe to search online.','在顶部输入片名或导入字幕。点地球开启在线搜索。'):T('No matches','没有匹配的字幕'))+'</p>'
  highlight()
 }
 function highlight(){
@@ -75,7 +106,11 @@ function highlight(){
  if(el){el.classList.add('current');if(!$('q').value)el.scrollIntoView({block:'nearest'})}
 }
 $('q').addEventListener('input',list)
-on('book',v=>{if(b?.identity!==v.identity){$('q').value='';masks=false}b=v;render()})
+function lookup(){act('search',{v:$('titleQuery').value})}
+$('titleQuery').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)lookup()})
+$('web').onclick=()=>act('web',{v:$('titleQuery').value})
+$('setKey').onclick=()=>{act('api',{v:$('apiKey').value});$('apiKey').value=''}
+on('book',v=>{if(b?.identity!==v.identity||!$('titleQuery').value){$('localFiles').hidden=true;$('titleQuery').value=v.queryName||'';$('q').value='';masks=false}b=v;render()})
 on('tick',v=>{at=v;highlight()})
 on('note',v=>$('msg').textContent=v)
 iina.postMessage('ready',{})

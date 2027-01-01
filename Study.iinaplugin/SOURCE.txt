@@ -1,2 +1,1 @@
-English Study 1.8.0
-Source: https://github.com/superluckyyab/iina-english/tree/plugin-v1.8.0
+English Study 2.1.1 local build. Source included separately.

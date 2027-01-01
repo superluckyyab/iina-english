@@ -1,3 +1,8 @@
+#include <libavcodec/avcodec.h>
+typedef struct SwrContext SwrContext;
+int swr_alloc_set_opts2(SwrContext**,const AVChannelLayout*,enum AVSampleFormat,int,const AVChannelLayout*,enum AVSampleFormat,int,int,void*);
+int swr_init(SwrContext*);void swr_free(SwrContext**);
+int swr_convert(SwrContext*,uint8_t**,int,const uint8_t**,int);
 // Read only the selected local subtitle stream using the host's FFmpeg ABI.
 #include <libavformat/avformat.h>
 #include <libproc.h>
@@ -6,7 +11,7 @@
 #include <libgen.h>
 #define GET(fn) __typeof__(&fn) p_##fn=dlsym(lib,#fn); if(!p_##fn){fprintf(stderr,"%s",#fn);return 3;}
 int main(int argc,char**argv){
- if(argc!=4||argv[1][0]!='/')return 2;
+ if((argc!=4&&argc!=5)||argv[1][0]!='/')return 2;
  char app[PROC_PIDPATHINFO_MAXSIZE],path[8192];
  if(!proc_pidpath(getppid(),app,sizeof app))return 2;
  snprintf(path,sizeof path,"%s/../Frameworks/libavformat.63.dylib",dirname(app));
@@ -21,6 +26,7 @@ int main(int argc,char**argv){
  int n=atoi(argv[2]);
  if(n<0||n>=ctx->nb_streams)return 5;
  AVStream *st=ctx->streams[n];int codec=st->codecpar->codec_id;
+#include "Energy.h"
  if(codec!=AV_CODEC_ID_SUBRIP&&codec!=AV_CODEC_ID_ASS&&codec!=AV_CODEC_ID_MOV_TEXT&&codec!=AV_CODEC_ID_WEBVTT)return 6;
  FILE *out=fopen(argv[3],"wx");if(!out)return 7;
  AVPacket *p=p_av_packet_alloc();

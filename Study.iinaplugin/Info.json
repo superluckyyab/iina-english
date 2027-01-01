@@ -4,13 +4,14 @@
     "name": "Local Study"
   },
   "identifier": "local.english.study",
-  "version": "1.8.0",
+  "version": "2.1.1",
   "entry": "main.js",
   "sidebarTab": {
     "name": "Study"
   },
   "allowedDomains": [
-    "commons.wikimedia.org"
+    "commons.wikimedia.org",
+    "api.opensubtitles.com"
   ],
   "permissions": [
     "network-request",
