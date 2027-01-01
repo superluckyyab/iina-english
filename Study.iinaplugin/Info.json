@@ -4,7 +4,7 @@
     "name": "Local Study"
   },
   "identifier": "local.english.study",
-  "version": "2.1.1",
+  "version": "2.3.0",
   "entry": "main.js",
   "sidebarTab": {
     "name": "Study"

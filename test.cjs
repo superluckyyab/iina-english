@@ -45,3 +45,16 @@ for(const d of [-19,16,0]){
 }
 assert.equal(anchors([{a:1,s:'This is the wrong episode'}],speechWords('1\\thello')).length,0)
 `,{iina,assert})
+const guarded={...iina,utils:{resolvePath:()=>'/test/.data/local.english.study/x',exec:async path=>{
+ assert.equal(path,'/usr/bin/xattr')
+ return {status:0,stdout:'com.apple.quarantine\n'}
+}}}
+vm.runInNewContext(code+`
+;(async()=>{
+ await assert.rejects(invoke('subs',[]),/unavailable/)
+ assert(disabledTools.has('subs'))
+ iina.utils.exec=()=>{throw Error('unexpected retry')}
+ await assert.rejects(invoke('subs',[]),/unavailable/)
+ B={subs:[{a:1,b:2,s:'Hello'}],masks:[]}
+ prefs.lines='off';filtered();assert.equal(shown[0].s,'Hello')
+})()`,{iina:guarded,assert,setTimeout,clearTimeout}).catch(e=>{console.error(e);process.exitCode=1})

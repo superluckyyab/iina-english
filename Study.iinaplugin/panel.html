@@ -14,6 +14,16 @@ span{white-space:pre-line;overflow-wrap:anywhere;line-height:1.45}
 small,time{opacity:.72;font-size:11px;font-variant-numeric:tabular-nums}
 p{padding:12px;text-align:center;opacity:.75;line-height:1.5}
 #extra:not(:empty){padding-top:7px}#msg{display:block;overflow-wrap:anywhere}
+#lines button{padding:4px 3px}#autoSync,#timing{white-space:nowrap;padding:4px 2px}
+@media(max-width:290px){#lines button,#autoSync,#timing{font-size:11px}}
+body,.cue,.stamp,.copy{-webkit-user-select:none;user-select:none}
+.cue{display:flex;gap:7px;padding:9px 8px;cursor:pointer}
+.words{-webkit-user-select:text;user-select:text;cursor:text;flex:1;min-width:0;white-space:pre-wrap}
+.stamp{flex:none;padding:1px 2px;opacity:.75;font-size:11px;font-variant-numeric:tabular-nums}
+.copy{opacity:0;flex:none;padding:2px;align-self:flex-start}
+.cue:hover .copy,.copy:focus-visible,.copied .copy{opacity:1}
+.copied .copy{color:LinkText}
+.copy svg{width:14px;height:14px}
 </style>
 <header><div class=row><input id=titleQuery type=search><div id=find></div></div><div id=top class=row></div><div class=row><input type=search id=q><div id=tools class=row></div></div><div class=row><div class=row id=lines style="flex:1;gap:0"></div><button id=autoSync onclick="act('align')">Auto Sync</button><button id=timing onclick="$('adjust').hidden=!$('adjust').hidden"></button></div><div id=adjust hidden></div><div id=localFiles hidden style="max-height:130px;overflow:auto"></div><div id=access hidden><button id=web></button><div class=row><input type=password autocomplete=off id=apiKey placeholder="OpenSubtitles API key"><button id=setKey></button></div></div><div id=extra></div><small id=msg role=status></small></header><main id=rows></main>
 <script>
@@ -52,10 +62,10 @@ function drawer(){
 function render(){
  const p=b.prefs
  $('lines').replaceChildren()
- ;['','zh','en'].forEach((v,i)=>{
+ ;['','zh','en','off'].forEach((v,i)=>{
  const el=document.createElement('button')
- el.textContent=[T('Both','双语'),'中','EN'][i]
- el.title=[T('Bilingual','双语'),T('Chinese only','仅中文'),T('English only','仅英文')][i]
+ el.textContent=[T('Both','双语'),'中','EN','◌'][i]
+ el.title=[T('Bilingual','双语'),T('Chinese only','仅中文'),T('English only','仅英文'),T('Hide all subtitles','全部不显示')][i]
  el.setAttribute('aria-label',el.title);el.setAttribute('aria-pressed',(p.lines||'')===v)
  el.onclick=()=>act('lines',{v});$('lines').append(el)
  })
@@ -86,15 +96,88 @@ function render(){
  '<select aria-label="'+T('Subtitle track','字幕轨')+'" onchange="act(\'pick\',{i:+this.value})"><option disabled selected>'+esc(b.subName||T('Choose subtitles','选择字幕'))+'</option>'+b.options.map((v,i)=>'<option value="'+i+'">'+esc(v)+'</option>').join('')+'</select>'+
  btn('online',p.online?T('Disable online search','关闭联网搜索'):T('Enable title search on OpenSubtitles and Commons','向 OpenSubtitles 和 Commons 联网查询片名'),!!p.online,"act('online',{v:$('titleQuery').value})")+btn('translate',T('Switch to Chinese','切换英文'),null,"act('locale')")
  $('localFiles').innerHTML='<button onclick="act(\'import\');this.parentNode.hidden=true">'+T('Browse files…','浏览文件…')+'</button>'+b.options.map((v,i)=>b.files[i]?'<button onclick="act(\'pick\',{i:'+i+'});this.parentNode.hidden=true">'+esc(v)+'</button>':'').join('')
+ $('q').disabled=p.lines==='off'
+ if($('q').disabled)$('q').value=''
  $('q').placeholder=T('Search lines','搜索字幕');$('q').setAttribute('aria-label',$('q').placeholder)
  $('tools').innerHTML=btn('sentences',p.sentences?T('Disable sentence mode','关闭自动分段'):T('Auto-segment subtitles','按字幕自动分段'),!!p.sentences)+(p.sentences?btn('loop',T('Loop sentence','单句循环'),b.loop):'')+btn('mask',T('Masks','遮罩'),masks,'drawer()')
  $('extra').innerHTML=masks?'<div class=row>'+btn('add',T('Add mask','添加遮罩'),null,"alter("+b.masks.length+",'add')")+btn('edit',T('Move and resize','移动及缩放'),b.edit)+'</div>'+b.masks.map((v,i)=>'<div class=row><input value="'+esc(v.name)+'" onchange="alter('+i+',\'name\',this.value)">'+btn('eye',T('Visible','显示'),v.on,"alter("+i+",'on')")+btn(v.lock?'lock':'unlock',T('Lock','锁定'),v.lock,"alter("+i+",'lock')")+btn('del',T('Delete','删除'),null,"alter("+i+",'del')")+'</div>').join(''):''
  list()
 }
+let pending,down,dragged=false,lastRows='',copying=''
+const rows=$('rows')
+function cancelPlay(){clearTimeout(pending)}
+function selected(){
+ const s=getSelection()
+ return !s.isCollapsed&&s.rangeCount&&s.getRangeAt(0).intersectsNode(rows)
+}
+function excerpt(){
+ if(!selected()||b.prefs.lines==='off')return ''
+ const range=getSelection().getRangeAt(0),parts=[]
+ for(const el of rows.querySelectorAll('.words')){
+ const node=el.firstChild
+ if(!node||!range.intersectsNode(node))continue
+ const part=node.data.slice(range.startContainer===node?range.startOffset:0,range.endContainer===node?range.endOffset:undefined)
+ if(part)parts.push(part)
+ }
+ return parts.join('\n')
+}
+document.addEventListener('copy',e=>{
+ cancelPlay()
+ if(!copying&&!selected())return
+ e.preventDefault()
+ const text=copying||excerpt()
+ if(text)e.clipboardData.setData('text/plain',text)
+})
+function copyLine(row){
+ if(b.prefs.lines==='off')return
+ const el=row.querySelector('.words')
+ if(!el?.textContent)return
+ const s=getSelection(),previous=s.rangeCount?s.getRangeAt(0).cloneRange():null
+ const r=document.createRange();r.selectNodeContents(el)
+ s.removeAllRanges();s.addRange(r)
+ copying=el.textContent
+ let ok=false
+ try{ok=document.execCommand('copy')}finally{copying=''}
+ if(ok){
+ s.removeAllRanges();if(previous)s.addRange(previous)
+ row.classList.add('copied');setTimeout(()=>row.classList.remove('copied'),900)
+ }else $('msg').textContent=T('Selected · press ⌘C','已选中，请按 ⌘C')
+}
+document.addEventListener('mousedown',e=>{
+ cancelPlay();down=null;dragged=false
+ if(!rows.contains(e.target))return
+ if(e.target.closest('.copy')){if(e.button===0)e.preventDefault();return}
+ if(e.button!==0||e.ctrlKey||e.shiftKey||e.metaKey||e.detail>1){dragged=true;return}
+ down=[e.clientX,e.clientY]
+},true)
+document.addEventListener('mousemove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>3)dragged=true})
+document.addEventListener('mouseup',()=>{down=null},true)
+document.addEventListener('selectionchange',()=>{if(selected())cancelPlay()})
+document.addEventListener('contextmenu',cancelPlay)
+window.addEventListener('blur',()=>{cancelPlay();down=null})
+rows.addEventListener('click',e=>{
+ const row=e.target.closest('.cue')
+ if(!row||e.button||e.ctrlKey)return
+ cancelPlay()
+ if(e.target.closest('.copy'))return copyLine(row)
+ const play=()=>act('play',{i:+row.dataset.index,identity:b.identity})
+ if(e.target.closest('.stamp'))return play()
+ if(dragged||e.detail>1||selected())return
+ pending=setTimeout(()=>{if(!selected()&&row.isConnected)play()},500)
+})
 function list(){
+ const term=b.prefs.lines==='off'?'':$('q').value.trim().toLowerCase()
+ const signature=JSON.stringify([b.identity,b.subs,b.prefs.lines,term,b.zh])
+ if(signature===lastRows){
+ for(const el of rows.querySelectorAll('.stamp'))el.textContent=fmt(Math.max(0,b.subs[+el.parentElement.dataset.index].a+b.sd))
+ return
+ }
+ cancelPlay();lastRows=signature
+ if(selected())getSelection().removeAllRanges()
  active=-1
- const term=$('q').value.trim().toLowerCase()
- $('rows').innerHTML=b.subs.map((c,i)=>c.s.toLowerCase().includes(term)?'<button class=cue id=c'+i+' onclick="act(\'play\',{i:'+i+',identity:b.identity})"><time>'+fmt(Math.max(0,c.a+b.sd))+'</time><span>'+esc(c.s)+'</span></button>':'').join('')||'<p>'+(!b.subs.length?T('Enter a title above or import subtitles. Enable the globe to search online.','在顶部输入片名或导入字幕。点地球开启在线搜索。'):T('No matches','没有匹配的字幕'))+'</p>'
+ const label=T('Copy sentence','复制整句')
+ const icon='<button class=copy title="'+label+'" aria-label="'+label+'"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg></button>'
+ rows.innerHTML=b.subs.map((c,i)=>c.s.toLowerCase().includes(term)?'<div class=cue id=c'+i+' data-index="'+i+'"><button class=stamp title="'+T('Play sentence','播放本句')+'">'+fmt(Math.max(0,c.a+b.sd))+'</button>'+(c.s&&b.prefs.lines!=='off'?'<span class=words>'+esc(c.s)+'</span>'+icon:'')+'</div>':'').join('')||'<p>'+(!b.subs.length?T('Enter a title above or import subtitles. Enable the globe to search online.','在顶部输入片名或导入字幕。点地球开启在线搜索。'):T('No matches','没有匹配的字幕'))+'</p>'
  highlight()
 }
 function highlight(){
@@ -103,7 +186,7 @@ function highlight(){
  if(active===i)return
  $('c'+active)?.classList.remove('current');active=i
  const el=$('c'+i)
- if(el){el.classList.add('current');if(!$('q').value)el.scrollIntoView({block:'nearest'})}
+ if(el){el.classList.add('current');if(!down&&!selected()&&!$('q').value)el.scrollIntoView({block:'nearest'})}
 }
 $('q').addEventListener('input',list)
 function lookup(){act('search',{v:$('titleQuery').value})}

@@ -17,7 +17,7 @@ const note=x=>send(s,'note',x)
 function save(){f.write(key,JSON.stringify(B));sync()}
 function sync(){
  if(!B)return
- send(s,'book',{...B,subs:shown,sd:delay(),ad:audio(),identity,queryName,files:choices.map(r=>!!r.file),options:choices.map(x=>x.label),prefs,zh,loop,edit})
+ send(s,'book',{...B,subs:prefs.lines==="off"?shown.map(({a,b})=>({a,b,s:""})):shown,sd:delay(),ad:audio(),identity,queryName,files:choices.map(r=>!!r.file),options:choices.map(x=>x.label),prefs,zh,loop,edit})
  send(o,'boxes',{boxes:B.masks,edit,ratio:num('dwidth')/num('dheight')||1.777})
  o.setClickable(edit);o.show()
 }
@@ -43,6 +43,37 @@ function parse(t){
  let r=p.match(/([\d:.,]+)\s*-->\s*([\d:.,]+).*\n([\s\S]+)/)
  if(r)return {a:clock(r[1]),b:clock(r[2]),s:r[3].replace(/<[^>]+>/g,'').trim()}
  }).filter(c=>c&&c.b>c.a)
+}
+function visibility(){
+ const flag=prefs.lines==='off'?'no':'yes'
+ m.command('set',['sub-visibility',flag])
+ if(flag==='no'){
+ if(!B.hiding){B.secondVisible=m.getFlag('secondary-sub-visibility');B.hiding=true}
+ m.command('set',['secondary-sub-visibility','no'])
+ }else if(B.hiding){
+ m.command('set',['secondary-sub-visibility',B.secondVisible===false?'no':'yes']);delete B.hiding
+ }
+}
+const disabledTools=new Set()
+function helperError(name){
+ return new Error(name+tr(' unavailable · check local build and macOS trust',' 不可用，请检查本机构建及系统信任'))
+}
+async function invoke(name,args){
+ if(disabledTools.has(name))throw helperError(name)
+ let timer
+ const execute=async()=>{
+ const path=binary(name)
+ const flags=await u.exec('/usr/bin/xattr',[path])
+ if(flags.status!==0||String(flags.stdout).includes('com.apple.quarantine'))throw helperError(name)
+ if(disabledTools.has(name))throw helperError(name)
+ const r=await u.exec(path,args)
+ if(!r||r.status<0||r.status>=126)throw helperError(name)
+ return r
+ }
+ try{
+ return await Promise.race([execute(),new Promise((_,fail)=>{timer=setTimeout(()=>fail(helperError(name)),45000)})])
+ }catch(e){disabledTools.add(name);throw helperError(name)}
+ finally{clearTimeout(timer)}
 }
 function binary(name){return u.resolvePath('@data/x').replace(/\.data\/local.english.study\/x$/,'local.english.study.iinaplugin/'+name)}
 
@@ -101,7 +132,7 @@ async function readChoice(row,id){
  }
  else{
  const tmp='@tmp/sub-'+Date.now()+'-'+Math.random()
- const r=await u.exec(binary('subs'),[path,String(row.track['ff-index']),u.resolvePath(tmp)])
+ const r=await invoke('subs',[path,String(row.track['ff-index']),u.resolvePath(tmp)])
  if(r.status)throw Error()
  text=f.read(tmp,{});f.delete(tmp)
  }
@@ -112,7 +143,7 @@ function applySubs(row,cues,manual,select){
  playing=null;B.subs=cues;B.subName=row.label;B.subManual=manual
  job++;undo={};filtered()
  if(select||prefs.lines||rate()!==1)display()
- else m.command('set',['sub-visibility','yes'])
+ else visibility()
  const saved=B.offsets?.[trackKey()]
  if(saved!=null||B.offsets)m.command('set',['sub-delay',String(saved||0)])
  sourceSid=currentSid();save()
@@ -122,7 +153,7 @@ const audio=()=>num('audio-delay')||0
 const trackKey=()=>JSON.stringify([B.subName,B.subs.length,B.subs[0]?.s])
 const rate=()=>B.rates?.[trackKey()]||1
 function filtered(){
- const mode=prefs.lines
+ const mode=prefs.lines==='off'?'':prefs.lines
  const k=rate()
  shown=B.subs.map(c=>({...c,a:c.a*k,b:c.b*k,s:c.s.split('\n').filter(line=>{
  const han=/[\u3400-\u9fff]/.test(line)
@@ -137,7 +168,7 @@ function display(){
  const fmt=t=>new Date(t*1000).toISOString().slice(11,23).replace('.',',')
  f.write(tmp,shown.map((q,i)=>(i+1)+'\n'+fmt(q.a)+' --> '+fmt(q.b)+'\n'+q.s.replace(/[{}]/g,'')).join('\n\n'))
  m.command('sub-add',[u.resolvePath(tmp),'select'])
- m.command('set',['sub-visibility','yes'])
+ visibility()
  }else m.command('set',['sid','no'])
  for(const t of old)m.command('sub-remove',[String(t.id)])
  sourceSid=currentSid()
@@ -247,7 +278,13 @@ function fit(points,duration,precise=false){
  if(Math.abs(d)>590||best.filter(v=>Math.abs(v.y-k*v.x-d)<tol).length<best.length*.8)return
  return {k,d,n:best.length}
 }
+let aligning=false
 async function align(){
+ if(aligning)return
+ aligning=true
+ try{await analyze()}finally{aligning=false}
+}
+async function analyze(){
  const a=()=> (m.getNative('track-list')||[]).find(t=>t.type==='audio'&&t.selected)
  const t=a(),id=++job,book=B,prev=delay(),ad=audio(),duration=num('duration')
  if(!t||t.external||!path.startsWith('/')||!B.subs.length||!(duration>=30))return note(tr('Need local audio, subtitles and 30 seconds','需本地音轨、字幕和至少30秒'))
@@ -255,8 +292,8 @@ async function align(){
  const run=async(name,args)=>{
  const tmp='@tmp/timing-'+Date.now()+'-'+Math.random()
  try{
- const r=await u.exec(binary(name),[path,String(t['ff-index']),...args,u.resolvePath(tmp),...(name==='subs'?['energy']:[])])
- if(r.status)throw Error(name+' '+r.status)
+ const r=await invoke(name,[path,String(t['ff-index']),...args,u.resolvePath(tmp),...(name==='subs'?['energy']:[])])
+ if(r.status)throw Error(name+tr(' · decode or dependency error ',' · 解码或依赖错误 ')+r.status)
  return f.read(tmp,{})
  }finally{try{f.delete(tmp)}catch(e){}}
  }
@@ -301,7 +338,7 @@ async function align(){
  const v=Math.round(((Math.abs(model.d)<.08?0:model.d)+ad)*1000)/1000
  offset('sub',v,true,model.k)
  note(source+' · '+model.n+tr(' anchors · ',' 个锚点 · ')+v.toFixed(2)+' s × '+model.k.toFixed(5))
- }catch(e){if(id===job)note(tr('Sync stopped · ','对时停止 · ')+String(e.message).slice(0,32))}
+ }catch(e){if(id===job)note(tr('Sync stopped · ','对时停止 · ')+String(e.message).slice(0,92))}
 }
 async function findSubs(force=false,typed=''){
  const q=titleParts(force?typed:stem(path))
@@ -436,7 +473,7 @@ function load(){
  identity=hash(16777619)+'-'+hash(65599)
  key='@data/reader18-'+identity+'.json'
  B=read(key,{subs:[],masks:[]})
- playing=null;edit=false;note('');blur();findSubs()
+ playing=null;edit=false;note('');if(prefs.lines==='off')visibility();blur();findSubs()
 }
 function seek(t){seekingUntil=Date.now()+200;m.command('seek',[String(Math.max(0,t)),'absolute+exact'])}
 function act(x){
@@ -464,7 +501,7 @@ function act(x){
  if(B===book&&p)chooseSub({file:p,label:p.split('/').pop()})
  });return}
  case 'loop':loop=!loop;break
- case 'lines':prefs.lines=x.v;f.write(settings,JSON.stringify(prefs));playing=null;if(B.subs.length)display();sync();return
+ case 'lines':if(!['','zh','en','off'].includes(x.v))return;prefs.lines=x.v;f.write(settings,JSON.stringify(prefs));playing=null;if(B.subs.length)display();else visibility();save();return
  case 'align':align();return
  case 'offset':{
  const k=x.target
@@ -513,7 +550,7 @@ async function chooseSub(row,manual=true,select=true,id=++scanId){
  const cues=await readChoice(row,id)
  if(id!==scanId||!cues.length)throw Error()
  applySubs(row,cues,manual,select);return true
- }catch(e){if(manual&&id===scanId)note(tr('Cannot read subtitle · check access, encoding and timestamps','读取失败，请检查文件权限、编码和时间轴'));return false}
+ }catch(e){if(id===scanId&&disabledTools.has('subs'))note(helperError('subs').message);else if(manual&&id===scanId)note(tr('Cannot read subtitle · check access, encoding and timestamps','读取失败，请检查文件权限、编码和时间轴'));return false}
 }
 function refine(points,energy,cues,duration){
  if(points.length<5)return

@@ -1,1 +1,1 @@
-English Study 2.1.1 local build. Source included separately.
+English Study 2.3.0 local build. Source included separately.
