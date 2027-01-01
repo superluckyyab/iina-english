@@ -1,23 +1,18 @@
 <!doctype html><meta charset=utf-8><style>
 body{margin:0;user-select:none;-webkit-user-select:none;overflow:hidden}main,div,i{position:absolute}div{background:#d2ffff18;box-sizing:border-box;color:white;font:12px -apple-system;text-shadow:0 1px 3px black}i{width:12px;height:12px;background:#ffffff;border-radius:50%;transform:translate(-50%,-50%)}
-#speech{position:absolute;top:12%;left:50%;transform:translateX(-50%);pointer-events:none;max-width:84%;width:max-content;text-align:center;overflow-wrap:anywhere;user-select:none;font:500 clamp(15px,min(2.35vw,4.2vh),48px)/1.32 -apple-system,sans-serif;color:white;text-shadow:0 1px 3px #000;background:#111c;border-radius:.32em;padding:.12em .48em}
-#speech:empty{display:none}
-</style><main></main><output id=speech aria-live=polite></output><script>
-const speech=document.getElementById('speech')
-iina.onMessage('caption',x=>{const text=JSON.parse(decodeURIComponent(x.value));if(speech.textContent!==text)speech.textContent=text})
+</style><main></main><script>
 
 let root=document.querySelector('main'),data
 function draw(){
  if(!data)return
  let {ratio,edit,boxes}=data,w=Math.min(innerWidth,innerHeight*ratio),h=w/ratio
- speech.style.top=((innerHeight-h)/2+.12*h)+'px'
  root.style.cssText='width:'+w+'px;height:'+h+'px;left:'+(innerWidth-w)/2+'px;top:'+(innerHeight-h)/2+'px'
  root.replaceChildren()
- for(let b of boxes.filter(b=>b.on||(edit&&b.lang))){
+ for(let b of boxes.filter(b=>b.on||edit)){
  let el=document.createElement('div');root.append(el)
  function paint(){let [x,y,W,H]=b.r;Object.assign(el.style,{left:x*w+'px',top:y*h+'px',width:W*w+'px',height:H*h+'px'})}
  paint();if(!edit||b.lock){el.style.pointerEvents='none';continue}
- el.dataset.clickable='';el.style.border='1px solid #ffffff';el.style.cursor='move';el.textContent=[b.caption,b.category].filter(Boolean).join(' · ')
+ el.dataset.clickable='';el.style.border='1px solid #ffffff';el.style.cursor='move';el.textContent=b.name
  for(let d of ['n','s','e','w','ne','nw','se','sw']){
  let i=document.createElement('i');i.dataset.clickable='';i.dataset.d=d;i.style.cssText='cursor:'+d+'-resize;left:'+(d.includes('e')?100:d.includes('w')?0:50)+'%;top:'+(d.includes('n')?0:d.includes('s')?100:50)+'%';el.append(i)}
  el.onpointerdown=e=>{

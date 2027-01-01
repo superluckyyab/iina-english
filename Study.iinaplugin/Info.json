@@ -1,1 +1,21 @@
-{"name":"Study","author":{"name":"Local Study"},"identifier":"local.english.study","version":"1.6.2","entry":"main.js","sidebarTab":{"name":"Study"},"permissions":["show-osd","file-system","video-overlay"],"description":"Bilingual subtitle images, masks and clip playback"}
+{
+  "name": "Study",
+  "author": {
+    "name": "Local Study"
+  },
+  "identifier": "local.english.study",
+  "version": "1.8.0",
+  "entry": "main.js",
+  "sidebarTab": {
+    "name": "Study"
+  },
+  "allowedDomains": [
+    "commons.wikimedia.org"
+  ],
+  "permissions": [
+    "network-request",
+    "file-system",
+    "video-overlay"
+  ],
+  "description": "Find subtitles, search lines and replay sentences"
+}
