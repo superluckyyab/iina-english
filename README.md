@@ -1,29 +1,27 @@
-# English Study 2.3.0 · IINA 字幕学习插件
+# English Study 2.5.0 · IINA 本地字幕学习
 
-**[下载完整插件 EnglishStudy.iinaplgz](https://github.com/superluckyyab/iina-english/releases/download/plugin-v2.3.0/EnglishStudy.iinaplgz)** · [校验文件](https://github.com/superluckyyab/iina-english/releases/download/plugin-v2.3.0/SHA256SUMS) · [版本说明](https://github.com/superluckyyab/iina-english/releases/tag/plugin-v2.3.0)
+**[下载完整插件 EnglishStudy.iinaplgz](https://github.com/superluckyyab/iina-english/releases/download/plugin-v2.5.0/EnglishStudy.iinaplgz)** · [SHA256SUMS](https://github.com/superluckyyab/iina-english/releases/download/plugin-v2.5.0/SHA256SUMS) · [发布说明](https://github.com/superluckyyab/iina-english/releases/tag/plugin-v2.5.0)
 
-**安装**　IINA 设置 → 插件 → 本地安装 → 选择下载的 EnglishStudy.iinaplgz，无需解压。
+**安装**　IINA 设置 → 插件 → 启用插件 → 本地安装，直接选择下载的 .iinaplgz，无需解压。安装后重新打开视频，或通过插件菜单 Open Study 打开侧栏。GitHub 源码压缩包仅供开发。
 
-安装包已包含离线校准模型与辅助程序。无需另装 Python、Whisper 或 FFmpeg。请下载上方插件包，GitHub 自动生成的源码压缩包仅供开发。
+## 文件权限与隐私
 
-## 安装与兼容性
+**安装仍会提示可读写文件。** IINA 的 file-system 是读写合并权限，未提供独立只读权限。读取本地字幕目录、选择文件和[调用随包工具](https://docs.iina.io/interfaces/IINA.API.Utils.html)需要此授权。另需 video-overlay 显示遮罩。没有网络权限或在线搜索。
 
-1. 使用 Apple Silicon Mac 和支持插件的 IINA。验证环境为 IINA Nightly 1.5.3（185），依赖播放器自带 libavformat 63、libavcodec 63、libavutil 61、libswresample 7。其他版本和 Intel 未验证，离线语音工具仅 arm64。
-2. IINA 设置 → 插件，启用插件功能，选择本地安装，直接选下载的 .iinaplgz，无需解压。升级前建议备份旧数据。检查文件系统、视频叠加层和网络权限，启用 Study 并重新打开视频。
-3. 在插件菜单选择 Open Study。右上角翻译图标切换英文和简体中文。
+插件和随包工具运行时只读文件，字幕传给 [mpv memory://](https://mpv.io/manual/stable/#protocols)，音频分析和内嵌轨通过标准输出返回。无文件导出、字幕落盘、临时文件、日志、缓存或设置写入。不读取或清理旧版存档。偏好只在当前插件实例中有效，切集重新匹配，重新打开不会恢复先前校准和遮罩。点击复制会写系统剪贴板。
 
-**macOS 安全限制**　subs 和 anchor 仅有临时签名，未经过 Developer ID 签名和 Apple 公证。网络下载可能带隔离标记，插件检测到时会停止启动辅助程序，Gatekeeper 也可能阻止执行。这会影响内嵌字幕提取和 Auto Sync。本机安装测试不保证跨设备下载可执行。请勿关闭系统保护，可先使用外挂文字字幕和手动对时。
+这是代码行为，系统没有强制只读。安装会由 IINA 写入插件；宿主解析路径时可创建空目录，也可能记录媒体路径、播放历史、内存字幕参数或日志。插件不修改宿主配置，无法保证宿主或系统零写入。若不能接受合并授权，请勿安装。
 
-## 选择与复制
+## 自动匹配与使用
 
-拖选中英文词句或跨行选择，双击选词，用 ⌘C 或右键菜单复制。悬停点双页图标可复制整句。仅复制当前显示语言的纯文本，不带时间戳。拖选时停止自动跟随，单击台词约半秒后播放，点时间立即播放。外部软件能否读取选区取决于其辅助功能支持，插件不会自动发送选区。
+- 打开本地视频后，自动列出视频同目录和直接下级 subtitles 目录的字幕，也可选已有文字轨。例：Orbit Show (2009) - S09E01 (1080p WEB-DL x265 Group).mkv 对应 subtitles/Orbit Show S09E01 Episode Title.简英.ass。按规范化剧名和季集精确匹配，忽略剧名年份和发布后缀，优先简英。同名重拍剧或同分候选请手选。文件夹按钮可直接浏览其他字幕。
+- 支持 SRT、ASS、SSA、VTT 和部分内嵌文字轨。转换后保留时间及文字，不保留特效。Search lines 搜索当前台词，拖选、双击、⌘C 或悬停图标复制。点击时间回放，开启自动分段与循环可反复听一句。
+- Both / 中 / EN / ◌ 分别显示双语、中文、英文或隐藏台词。隐藏时仍可点击时间学习。按行筛选，混写行可能误分。翻译图标切换界面语言。
+- Auto Sync 使用随包离线模型和本地音轨，建议英文原声配英文或双语字幕。点秒数可手动微调。短片、剪辑不一致、配音或强背景声可能无法自动对齐。
 
-## 使用
+## 兼容性
 
-- 自动匹配本地字幕。用文件夹导入 SRT、ASS、SSA、VTT，或选择已加载的文字轨。仅保留字幕文本与时间，不保留 ASS 特效。Search lines 按关键词定位，打开分段开关后点一句播放至句末，循环按钮反复听。
-- Both / 中 / EN / ◌ 独立控制视频软字幕和侧栏。◌ 隐藏软字幕和侧栏台词，保留时间、回放和同步，关闭复制。按行识别汉字或拉丁字母，混写可能误分。遮罩可手调。无法移除硬字幕。
-- Auto Sync 优先匹配内嵌字幕，再从本地视频当前音轨分段离线匹配英文对白。推荐英文原声和英文或双语字幕，显示仅中文也可用。可修正固定偏移和线性漂移。点击秒数调节字幕或音频，支持撤销和重置。错版、多处删减、配音或背景声过强时可能拒调或误调。支持多窗口能量核对，减少已同步字幕被调早的情况。
-- 音视频和字幕在本地处理。地球按钮默认关闭。开启后会使用清理过的文件标题、季集或年份查询 OpenSubtitles 和 Commons，敏感文件请保持关闭。顶部可输入片名或剧名 S01E01。OpenSubtitles API 需个人开发者密钥，也可在浏览器打开官网搜索后自行下载导入。账号、验证及配额由服务方决定。
+验证环境为 Apple Silicon，IINA Nightly 1.5.3（185）。需要兼容的播放器内置 FFmpeg 库，离线语音工具仅 arm64。subs 和 anchor 为临时签名，未获 Developer ID 签名和 Apple 公证，下载隔离标记或 Gatekeeper 可能限制内嵌字幕及 Auto Sync。请保留系统保护，可使用外挂文字字幕和手动校准。
 
 ## 从源码构建
 

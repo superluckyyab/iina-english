@@ -25,7 +25,7 @@ body,.cue,.stamp,.copy{-webkit-user-select:none;user-select:none}
 .copied .copy{color:LinkText}
 .copy svg{width:14px;height:14px}
 </style>
-<header><div class=row><input id=titleQuery type=search><div id=find></div></div><div id=top class=row></div><div class=row><input type=search id=q><div id=tools class=row></div></div><div class=row><div class=row id=lines style="flex:1;gap:0"></div><button id=autoSync onclick="act('align')">Auto Sync</button><button id=timing onclick="$('adjust').hidden=!$('adjust').hidden"></button></div><div id=adjust hidden></div><div id=localFiles hidden style="max-height:130px;overflow:auto"></div><div id=access hidden><button id=web></button><div class=row><input type=password autocomplete=off id=apiKey placeholder="OpenSubtitles API key"><button id=setKey></button></div></div><div id=extra></div><small id=msg role=status></small></header><main id=rows></main>
+<header><div id=top class=row></div><div class=row><input type=search id=q><div id=tools class=row></div></div><div class=row><div class=row id=lines style="flex:1;gap:0"></div><button id=autoSync onclick="act('align')">Auto Sync</button><button id=timing onclick="$('adjust').hidden=!$('adjust').hidden"></button></div><div id=adjust hidden></div><div id=localFiles hidden style="max-height:130px;overflow:auto"></div><div id=extra></div><small id=msg role=status></small></header><main id=rows></main>
 <script>
 const $=id=>document.getElementById(id),act=(k,x={})=>iina.postMessage('act',{k,...x}),on=(k,fn)=>iina.onMessage(k,x=>fn(JSON.parse(decodeURIComponent(x.value))))
 let b,active=-1,at=0,masks=false
@@ -43,8 +43,6 @@ unlock:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0M12 14v3',
 del:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
 loop:'M7 6h10q4 0 4 4v3M17 2l4 4-4 4M17 18H7q-4 0-4-4v-3M7 14l-4 4 4 4'}
 paths.sentences='M3 5h18M3 12h7m4 0h7M3 19h18M12 9v6'
-paths.online='M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18'
-paths.search='M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0M15 15l6 6'
 function btn(k,t,state,fn="act('"+k+"')"){
  return '<button title="'+esc(t)+'" aria-label="'+esc(t)+'" onclick="'+esc(fn)+'" '+(state==null?'':'aria-pressed="'+state+'"')+'><svg viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg></button>'
 }
@@ -85,16 +83,9 @@ function render(){
  $('adjust').append(r)
  }
  document.documentElement.lang=T('en','zh-CN')
- $('titleQuery').placeholder=T('Movie or series S01E01','电影名或剧名 S01E01')
- $('titleQuery').setAttribute('aria-label',$('titleQuery').placeholder)
- $('find').innerHTML=btn('search',T('Find subtitles by title','按片名查询'),null,'lookup()')
- $('access').hidden=!p.online
- $('web').textContent=T('Search OpenSubtitles ↗','OpenSubtitles 官网搜索 ↗')
- $('web').title=T('Search by title in your browser','在浏览器中按片名搜索')
- $('setKey').textContent=T('Use key','使用密钥')
  $('top').innerHTML=btn('import',T('Import subtitles','导入字幕'),null,"$('localFiles').hidden=!$('localFiles').hidden")+
  '<select aria-label="'+T('Subtitle track','字幕轨')+'" onchange="act(\'pick\',{i:+this.value})"><option disabled selected>'+esc(b.subName||T('Choose subtitles','选择字幕'))+'</option>'+b.options.map((v,i)=>'<option value="'+i+'">'+esc(v)+'</option>').join('')+'</select>'+
- btn('online',p.online?T('Disable online search','关闭联网搜索'):T('Enable title search on OpenSubtitles and Commons','向 OpenSubtitles 和 Commons 联网查询片名'),!!p.online,"act('online',{v:$('titleQuery').value})")+btn('translate',T('Switch to Chinese','切换英文'),null,"act('locale')")
+ btn('translate',T('Switch to Chinese','切换英文'),null,"act('locale')")
  $('localFiles').innerHTML='<button onclick="act(\'import\');this.parentNode.hidden=true">'+T('Browse files…','浏览文件…')+'</button>'+b.options.map((v,i)=>b.files[i]?'<button onclick="act(\'pick\',{i:'+i+'});this.parentNode.hidden=true">'+esc(v)+'</button>':'').join('')
  $('q').disabled=p.lines==='off'
  if($('q').disabled)$('q').value=''
@@ -177,7 +168,7 @@ function list(){
  active=-1
  const label=T('Copy sentence','复制整句')
  const icon='<button class=copy title="'+label+'" aria-label="'+label+'"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/></svg></button>'
- rows.innerHTML=b.subs.map((c,i)=>c.s.toLowerCase().includes(term)?'<div class=cue id=c'+i+' data-index="'+i+'"><button class=stamp title="'+T('Play sentence','播放本句')+'">'+fmt(Math.max(0,c.a+b.sd))+'</button>'+(c.s&&b.prefs.lines!=='off'?'<span class=words>'+esc(c.s)+'</span>'+icon:'')+'</div>':'').join('')||'<p>'+(!b.subs.length?T('Enter a title above or import subtitles. Enable the globe to search online.','在顶部输入片名或导入字幕。点地球开启在线搜索。'):T('No matches','没有匹配的字幕'))+'</p>'
+ rows.innerHTML=b.subs.map((c,i)=>c.s.toLowerCase().includes(term)?'<div class=cue id=c'+i+' data-index="'+i+'"><button class=stamp title="'+T('Play sentence','播放本句')+'">'+fmt(Math.max(0,c.a+b.sd))+'</button>'+(c.s&&b.prefs.lines!=='off'?'<span class=words>'+esc(c.s)+'</span>'+icon:'')+'</div>':'').join('')||'<p>'+(!b.subs.length?T('Import a local subtitle file or select a track.','请导入本地字幕文件或选择字幕轨。'):T('No matches','没有匹配的字幕'))+'</p>'
  highlight()
 }
 function highlight(){
@@ -189,11 +180,7 @@ function highlight(){
  if(el){el.classList.add('current');if(!down&&!selected()&&!$('q').value)el.scrollIntoView({block:'nearest'})}
 }
 $('q').addEventListener('input',list)
-function lookup(){act('search',{v:$('titleQuery').value})}
-$('titleQuery').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)lookup()})
-$('web').onclick=()=>act('web',{v:$('titleQuery').value})
-$('setKey').onclick=()=>{act('api',{v:$('apiKey').value});$('apiKey').value=''}
-on('book',v=>{if(b?.identity!==v.identity||!$('titleQuery').value){$('localFiles').hidden=true;$('titleQuery').value=v.queryName||'';$('q').value='';masks=false}b=v;render()})
+on('book',v=>{if(b?.identity!==v.identity){$('localFiles').hidden=true;$('q').value='';masks=false}b=v;render()})
 on('tick',v=>{at=v;highlight()})
 on('note',v=>$('msg').textContent=v)
 iina.postMessage('ready',{})

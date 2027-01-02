@@ -1,23 +1,16 @@
 const {mpv:m,file:f,sidebar:s,overlay:o,event,menu,utils:u}=iina
-let path='',key,B,playing,loop=false,ready=false,edit=false,filter=false
+let path='',B,playing,loop=false,ready=false,edit=false,filter=false
 const num=k=>m.getNumber(k),now=()=>num('time-pos'),delay=()=>num('sub-delay')||0
 const send=(v,k,x)=>v.postMessage(k,{value:encodeURIComponent(JSON.stringify(x))})
-const localeFile='@data/interface-language.txt'
-let zh=typeof f!=='undefined'&&f.exists(localeFile)&&f.read(localeFile,{})==='zh'
+let zh=false
 const tr=(en,cn)=>zh?cn:en
 
-const settings='@data/reader18.json'
-function read(file,fallback){
- try{return f.exists(file)?JSON.parse(f.read(file,{})):fallback}catch(e){return fallback}
-}
-const prefs=read(settings,{sentences:false,online:false,sigma:65})
-// A previous opt-in only covered Commons.
-if(!prefs.providers19){prefs.online=false;prefs.providers19=true}
+const prefs={sentences:false,sigma:65,lines:''}
 const note=x=>send(s,'note',x)
-function save(){f.write(key,JSON.stringify(B));sync()}
+
 function sync(){
  if(!B)return
- send(s,'book',{...B,subs:prefs.lines==="off"?shown.map(({a,b})=>({a,b,s:""})):shown,sd:delay(),ad:audio(),identity,queryName,files:choices.map(r=>!!r.file),options:choices.map(x=>x.label),prefs,zh,loop,edit})
+ send(s,'book',{...B,subs:prefs.lines==="off"?shown.map(({a,b})=>({a,b,s:""})):shown,sd:delay(),ad:audio(),identity,files:choices.map(r=>!!r.file),options:choices.map(x=>x.label),prefs,zh,loop,edit})
  send(o,'boxes',{boxes:B.masks,edit,ratio:num('dwidth')/num('dheight')||1.777})
  o.setClickable(edit);o.show()
 }
@@ -81,8 +74,8 @@ let choices=[],scanId=0,sourceSid=-1
 const stem=s=>s.split('/').pop().replace(/\.[^.]+$/,'')
 const word=s=>s.toLowerCase().normalize('NFKC').replace(/[^a-z0-9\u3400-\u9fff]+/g,' ').trim()
 function profile(name){
- const n=word(stem(name)),ep=n.match(/\b(?:s(\d+) *e|(\d+)x)(\d+)\b/)
- const title=n.split(/\b(?:s\d+ *e\d+|\d+x\d+|(?:19|20)\d\d|\d{3,4}p|bluray|web ?dl|webrip|hdtv|x26[45]|en|eng|english|zh|chs|cht|chi|zho|chinese|简体|双语|中英|中英双语)\b/)[0].trim()
+ const n=word(stem(name).replace(/^(?:\[[^\]]+\]\s*)+/,'')),ep=n.match(/\b(?:s(\d+) *e|(\d+)x)(\d+)\b/)
+ const title=ep?n.slice(0,ep.index).replace(/\b(?:19|20)\d{2}\b/g,"").trim():n.split(/\b(?:s\d+ *e\d+|\d+x\d+|(?:19|20)\d\d|\d{3,4}p|bluray|web ?dl|webrip|hdtv|x26[45]|en|eng|english|zh|chs|cht|chi|zho|chinese|简体|双语|中英|中英双语)\b/)[0].trim()
  return {title:title||n,ep:ep?(+(ep[1]||ep[2]))+'x'+(+ep[3]):'',year:n.match(/\b(?:19|20)\d\d\b/)?.[0],version:n.match(/\b(?:bluray|web ?dl|webrip|hdtv|extended|remastered|directors cut)\b/)?.[0],n}
 }
 function langScore(s){
@@ -91,7 +84,11 @@ function langScore(s){
 }
 function rank(video,file){
  const v=profile(video),a=profile(file)
- if(v.ep&&a.ep&&v.ep!==a.ep||v.year&&a.year&&v.year!==a.year)return -1
+ if(v.ep||a.ep){
+ if(!a.ep||v.ep!==a.ep||a.title.replace(/ /g,'')!==v.title.replace(/ /g,''))return -1
+ return 150+langScore(file)+(/简英/.test(a.n)?20:0)
+ }
+ if(v.year&&a.year&&v.year!==a.year)return -1
  if(a.title!==v.title||a.ep!==v.ep||v.version&&a.version&&v.version!==a.version||v.year&&!a.year)return 0
  return 100+langScore(file)+(a.n===v.n||a.n.startsWith(v.n+' ')?8:0)+(v.version&&v.version===a.version?8:0)
 }
@@ -110,18 +107,9 @@ function cleanCues(text){
 }
 const tracks=()=> (m.getNative('track-list')||[]).filter(t=>t.type==='sub')
 const currentSid=()=>num('sid')||0
-async function commons(query){
- const res=await iina.http.get('https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&'+query,{headers:{'User-Agent':'EnglishStudy/1.9 (https://github.com/superluckyyab/iina-english)'}})
- if(res.statusCode!==200||!res.data?.query)throw Error()
- return res.data.query
-}
 async function readChoice(row,id){
  let text
- if(row.remote){
- if(!prefs.online)return []
- const data=await commons('prop=revisions&rvprop=content&rvslots=main&pageids='+row.remote)
- text=data.pages[0].revisions[0].slots.main.content
-  }else if(row.file){
+ if(row.file){
  for(const encoding of ['utf8','utf16','GB_18030_2000']){
  try{
  const raw=f.read(row.file,{encoding})
@@ -131,10 +119,9 @@ async function readChoice(row,id){
  if(!text)throw Error('encoding')
  }
  else{
- const tmp='@tmp/sub-'+Date.now()+'-'+Math.random()
- const r=await invoke('subs',[path,String(row.track['ff-index']),u.resolvePath(tmp)])
+ const r=await invoke('subs',[path,String(row.track['ff-index'])])
  if(r.status)throw Error()
- text=f.read(tmp,{});f.delete(tmp)
+ text=decodeURIComponent(r.stdout)
  }
  if(id!==scanId)return []
  return cleanCues(text)
@@ -146,7 +133,7 @@ function applySubs(row,cues,manual,select){
  else visibility()
  const saved=B.offsets?.[trackKey()]
  if(saved!=null||B.offsets)m.command('set',['sub-delay',String(saved||0)])
- sourceSid=currentSid();save()
+ sourceSid=currentSid();sync()
 }
 let shown=[],undo={},job=0
 const audio=()=>num('audio-delay')||0
@@ -160,14 +147,15 @@ function filtered(){
  return !mode||(mode==='zh'?han:!han&&/[a-z]/i.test(line))
  }).join('\n')})).filter(c=>c.s)
 }
+let generated=0
 function display(){
  filtered()
- const old=tracks().filter(t=>t['external-filename']?.split('/').pop()?.startsWith('study-'+identity+'-'))
+ const old=tracks().filter(t=>t.id===generated&&t['external-filename']?.startsWith('memory://'))
  if(shown.length){
- const tmp='@tmp/study-'+identity+'-'+Date.now()+'.srt'
  const fmt=t=>new Date(t*1000).toISOString().slice(11,23).replace('.',',')
- f.write(tmp,shown.map((q,i)=>(i+1)+'\n'+fmt(q.a)+' --> '+fmt(q.b)+'\n'+q.s.replace(/[{}]/g,'')).join('\n\n'))
- m.command('sub-add',[u.resolvePath(tmp),'select'])
+ const data=shown.map((q,i)=>(i+1)+'\n'+fmt(q.a)+' --> '+fmt(q.b)+'\n'+q.s.replace(/[{}]/g,'')).join('\n\n')
+ m.command('sub-add',['memory://'+data+'\n\n','select','Study'])
+ generated=currentSid()
  visibility()
  }else m.command('set',['sid','no'])
  for(const t of old)m.command('sub-remove',[String(t.id)])
@@ -182,7 +170,7 @@ function offset(k,v,remember=true,slope=rate()){
  m.command('set',[k+'-delay',String(Math.round(v*1000)/1000)])
  if(k==="sub"&&slope!==old){playing=null;B.rates=B.rates||{};B.rates[trackKey()]=slope;display()}
  if(k==='sub'){B.offsets=B.offsets||{};B.offsets[trackKey()]=v}
- save()
+ sync()
 }
 function estimate(text,cues){
  const votes=[]
@@ -288,14 +276,11 @@ async function analyze(){
  const a=()=> (m.getNative('track-list')||[]).find(t=>t.type==='audio'&&t.selected)
  const t=a(),id=++job,book=B,prev=delay(),ad=audio(),duration=num('duration')
  if(!t||t.external||!path.startsWith('/')||!B.subs.length||!(duration>=30))return note(tr('Need local audio, subtitles and 30 seconds','需本地音轨、字幕和至少30秒'))
- const valid=()=>id===job&&book===B&&a()?.id===t.id&&prev===delay()&&ad===audio()
+ const valid=()=>path===m.getString("path")&&id===job&&book===B&&a()?.id===t.id&&prev===delay()&&ad===audio()
  const run=async(name,args)=>{
- const tmp='@tmp/timing-'+Date.now()+'-'+Math.random()
- try{
- const r=await invoke(name,[path,String(t['ff-index']),...args,u.resolvePath(tmp),...(name==='subs'?['energy']:[])])
+ const r=await invoke(name,[path,String(t['ff-index']),...args,...(name==='subs'?['energy']:[])])
  if(r.status)throw Error(name+tr(' · decode or dependency error ',' · 解码或依赖错误 ')+r.status)
- return f.read(tmp,{})
- }finally{try{f.delete(tmp)}catch(e){}}
+ return r.stdout
  }
  try{
  note(tr('Checking dialogue…','检查对白…'))
@@ -340,25 +325,20 @@ async function analyze(){
  note(source+' · '+model.n+tr(' anchors · ',' 个锚点 · ')+v.toFixed(2)+' s × '+model.k.toFixed(5))
  }catch(e){if(id===job)note(tr('Sync stopped · ','对时停止 · ')+String(e.message).slice(0,92))}
 }
-async function findSubs(force=false,typed=''){
- const q=titleParts(force?typed:stem(path))
- if(force&&!q){note(tr('Enter a movie or series title, not a path','请输入片名或剧名，不要输入路径'));return}
- queryName=q?.display||''
- const id=++scanId,book=B
+async function findSubs(){
+ const id=++scanId
  choices=[];sourceSid=currentSid()
  sync();if(!path.startsWith('/'))return
  const dir=path.slice(0,path.lastIndexOf('/')),seen=new Set()
  function add(file,track){
- if(/\/study-[a-f0-9]+-[a-f0-9]+-\d+\.srt$/i.test(file))return
  if(!file?.startsWith('/')||!(/\.(srt|ass|ssa|vtt)$/i.test(file))||seen.has(file))return
- if(rank(path,file)<0)return
- const score=rank(force&&q?q.display+'.mp4':path,file)
- if(score<0||force&&q&&score===0&&!word(file.split('/').pop()).includes(word(q.title)))return
+ const score=rank(path,file)
+ if(score<0)return
  seen.add(file);choices.push({file,track,label:file.slice(file.lastIndexOf('/')+1),score:score+(track?2:0)})
  }
  for(const t of tracks()){
  if(t.external)add(t['external-filename'],t)
- else if((!force||q?.display===titleParts(stem(path))?.display)&&!/pgs|dvd|vobsub|dvb/i.test(t.codec||'')){
+ else if(!/pgs|dvd|vobsub|dvb/i.test(t.codec||'')){
  const label='#'+t.id+' '+(t.lang||'')+' '+(t.title||'')
  choices.push({track:t,label,score:100+langScore(label)})
  }
@@ -367,34 +347,14 @@ async function findSubs(force=false,typed=''){
  const root=files(dir)
  for(const item of root){
  if(!item.isDir)add(dir+'/'+item.filename)
- else if(/^(subs?|subtitles?|captions?|字幕|english|en|外挂字幕)$/i.test(item.filename)){
+ else if(/^subtitles$/i.test(item.filename)){
  const sub=dir+'/'+item.filename
- for(const x of files(sub)){
- if(!x.isDir)add(sub+'/'+x.filename)
- else if(/^(en|english|zh|chs|chinese)$/i.test(x.filename))for(const y of files(sub+'/'+x.filename))if(!y.isDir)add(sub+'/'+x.filename+'/'+y.filename)
- }
+ for(const x of files(sub))if(!x.isDir)add(sub+'/'+x.filename)
  }
  }
  choices.sort((a,b)=>b.score-a.score||Number(!!b.track?.selected)-Number(!!a.track?.selected))
  sync()
- // The host may have selected a download before our first poll.
- if(!force&&sourceSid&&!B.subManual){
- const t=tracks().find(t=>t.id===sourceSid)
- const file=t?.['external-filename']
- if(t&&(!t.external||file?.startsWith('/'))&&!/pgs|dvd|vobsub|dvb/i.test(t.codec||'')&&
- !(file&&profile(path).ep&&profile(file).ep&&profile(file).ep!==profile(path).ep)){
- if(await chooseSub({track:t,file,label:file?.split('/').pop()||t.title||t.lang||'#'+sourceSid},false,false,id))return
- if(id!==scanId)return
- }
- }
- if(B.subs.length&&!force){
- const match=choices.find(r=>r.label===B.subName)
- if(!force&&(B.subManual===true||!sourceSid||match?.file)){
- applySubs(match||{cached:true,label:B.subName||tr('Saved subtitles','已保存字幕')},B.subs,B.subManual,true)
- }else{save()}
- return
- }
- if(force&&q?.season&&profile(path).ep&&profile(path).ep!==q.season+'x'+q.episode){note(tr('Different episode · check the title','季集与当前视频不同，请核对'));return}
+ if(B.subManual)return
  if(!B.subManual)for(const row of choices){
  if(row.score<100||id!==scanId)break
  if(choices.filter(x=>x.score===row.score).length>1&&!choices.some(x=>x.score===row.score&&x.track?.selected)){
@@ -402,66 +362,7 @@ async function findSubs(force=false,typed=''){
  }
  if(await chooseSub(row,false,!!row.file||!row.track?.selected,id))return
  }
- if(id!==scanId)return
- if(!q)return note(tr('Enter a movie title or series and S01E01','请输入片名或剧名和 S01E01'))
- if(!prefs.online)return note(tr('Choose a local subtitle or enable the globe for online search','请选择本地字幕，或点击地球启用联网搜索'))
- await onlineSearch(q,id)
-}
-let apiKey='',queryName=''
-function titleParts(value){
- const raw=value.trim()
- if(/[\\/:@?#=]|(?:token|password|secret|apikey|bearer|[a-f0-9]{24})/i.test(raw))return null
- const info=profile(raw+'.mp4')
- const title=raw.replace(/[._]+/g,' ').split(/\b(?:s\d+\s*e\d+|\d+x\d+|(?:19|20)\d\d|\d{3,4}p|blu[ -]?ray|web[ -]?dl|web[ -]?rip|hdtv|[xh]26[45])\b/i)[0].replace(/[\s([\-]+$/g,'').trim()
- if(!title||title.length>100)return null
- const [season,episode]=(info.ep||'').split('x')
- return {title,season,episode,year:info.year,display:title+(season?' S'+season.padStart(2,'0')+'E'+episode.padStart(2,'0'):info.year?' '+info.year:'')}
-}
-function officialURL(q){
- const title=encodeURIComponent(q.title).replace(/'/g,'%27')
- const filter=q.season?'/season-'+q.season+'/episode-'+q.episode:q.year?'/movieyear-'+q.year:''
- return 'https://www.opensubtitles.org/en/search2/sublanguageid-all/moviename-'+title+filter
-}
-async function films(q,id){
- const url='https://api.opensubtitles.com/api/v1/subtitles?query='+encodeURIComponent(q.title)+(q.season?'&season_number='+q.season+'&episode_number='+q.episode:'')+(q.year?'&year='+q.year:'')+'&languages=en,zh'
- const headers={'User-Agent':'EnglishStudy v1.9'}
- if(apiKey)headers['Api-Key']=apiKey
- try{
- const r=await iina.http.get(url,{headers})
- if(id!==scanId)return ''
- if(!Array.isArray(r.data?.data))throw r
- let hits=0
- for(const entry of r.data.data){
- const a=entry.attributes,f=a?.feature_details
- if(!f||q.season&&(+f.season_number!==+q.season||+f.episode_number!==+q.episode))continue
- if(!/^https:\/\/(?:www\.)?opensubtitles\.com\//i.test(a.url||''))continue
- choices.push({label:'OpenSubtitles ↗ '+a.language+' · '+(a.release||f.title),link:a.url});hits++
- }
- return hits?tr('OpenSubtitles · select ↗ then import','OpenSubtitles · 选 ↗ 后下载并导入'):tr('OpenSubtitles · no matches','OpenSubtitles · 无结果')
- }catch(e){
- return [401,403].includes(e?.statusCode)?tr('OpenSubtitles · API key required or invalid. Or use IINA → Subtitles → Find Online Subtitles.','OpenSubtitles · 需授权或密钥无效。也可用 IINA → 字幕 → 查找在线字幕。'):tr('OpenSubtitles · request failed','OpenSubtitles · 请求失败')
- }
-}
-async function onlineSearch(q,id){
- note(tr('Searching online…','正在联网查询…'))
- const status=await films(q,id)
- if(id!==scanId)return
- if(q.season){sync();note(status);return}
- const base=q.title
- try{
- const data=await commons('list=allpages&apnamespace=102&aplimit=100&apprefix='+encodeURIComponent(base.charAt(0).toUpperCase()+base.slice(1)))
- if(id!==scanId)return
- const remote=[]
- for(const p of data.allpages){
- const hit=p.title.match(/^TimedText:(.+)\.[^.]+\.(en|zh|zh-hans|zh-hant)\.(srt|vtt)$/i)
- if(hit&&rank(q.display+'.mp4',hit[1]+'.mp4')>=0)remote.push({label:p.title,remote:p.pageid,exact:word(hit[1])===word(q.display),score:langScore(hit[2])})
- }
- remote.sort((a,b)=>b.score-a.score)
- choices.push(...remote);sync()
- const exact=remote.filter(x=>x.exact)
- if(!B.subs.length&&exact.length&&exact[0].score!==exact[1]?.score){if(!await chooseSub(exact[0],false,true,id)&&id===scanId)note(tr('Commons subtitle unavailable','Commons 字幕读取失败'))}
- else note(status+(remote.length?tr(' · Choose a Commons subtitle',' · 请选择 Commons 字幕'):tr(' · Commons: no matches',' · Commons 无结果')))
- }catch(e){if(id===scanId){sync();note(status+tr(' · Commons request failed',' · Commons 请求失败'))}}
+ if(id===scanId&&!disabledTools.has('subs'))note(tr('Choose a local subtitle file','请选择本地字幕文件'))
 }
 let identity='',seekingUntil=0
 function load(){
@@ -471,37 +372,27 @@ function load(){
  const safe=path.startsWith('/')?path:path.split(/[?#]/)[0].replace(/(\/\/)[^/]*@/,'$1')
  const hash=n=>Array.from(safe).reduce((a,c)=>Math.imul(a^c.codePointAt(0),n)>>>0,2166136261).toString(16)
  identity=hash(16777619)+'-'+hash(65599)
- key='@data/reader18-'+identity+'.json'
- B=read(key,{subs:[],masks:[]})
+ generated=0
+ B={subs:[],masks:[]}
  playing=null;edit=false;note('');if(prefs.lines==='off')visibility();blur();findSubs()
 }
 function seek(t){seekingUntil=Date.now()+200;m.command('seek',[String(Math.max(0,t)),'absolute+exact'])}
 function act(x){
  if(!B)return
  switch(x.k){
- case 'locale':zh=!zh;f.write(localeFile,zh?'zh':'en');setMenu();menu.forceUpdate();break
- case 'online':case 'sentences':
- prefs[x.k]=!prefs[x.k];f.write(settings,JSON.stringify(prefs))
- if(x.k==='online'){note('');if(!prefs.online)apiKey='';findSubs(prefs.online&&!!x.v,x.v)}
- else playing=null
+ case 'locale':zh=!zh;setMenu();menu.forceUpdate();break
+ case 'sentences':
+ prefs[x.k]=!prefs[x.k]
+ playing=null
  break
- case 'web':{
- if(!prefs.online)return
- const q=titleParts(x.v)
- if(!q)return note(tr('Check the title','请检查片名'))
- if(q.season&&profile(path).ep&&profile(path).ep!==q.season+'x'+q.episode)return note(tr('Different episode','季集不符'))
- u.open(officialURL(q));return
- }
- case 'search':note('');findSubs(true,x.v);return
- case 'api':apiKey=x.v.trim();note(tr('Key held for this window · search again','密钥仅当前窗口有效，请重新搜索'));return
  case 'pick':chooseSub(choices[x.i]);return
  case 'import':{
  const book=B
  u.chooseFile(tr('Choose subtitles','选择字幕'),{allowedFileTypes:['srt','vtt','ass','ssa']}).then(p=>{
- if(B===book&&p)chooseSub({file:p,label:p.split('/').pop()})
+ if(B===book&&p&&path===m.getString("path"))chooseSub({file:p,label:p.split('/').pop()})
  });return}
  case 'loop':loop=!loop;break
- case 'lines':if(!['','zh','en','off'].includes(x.v))return;prefs.lines=x.v;f.write(settings,JSON.stringify(prefs));playing=null;if(B.subs.length)display();else visibility();save();return
+ case 'lines':if(!['','zh','en','off'].includes(x.v))return;prefs.lines=x.v;playing=null;if(B.subs.length)display();else visibility();sync();return
  case 'align':align();return
  case 'offset':{
  const k=x.target
@@ -513,7 +404,7 @@ function act(x){
  playing=prefs.sentences?cue:null
  seek(Math.max(0,cue.a+delay()));m.set('pause',false);return}
  case 'edit':edit=!edit;break
- case 'masks':B.masks=x.v;blur();if(m.getFlag('pause'))seek(now());save();return
+ case 'masks':B.masks=x.v;blur();if(m.getFlag('pause'))seek(now());sync();return
  }
  sync()
 }
@@ -523,7 +414,7 @@ function init(){
  s.onMessage('ready',sync);s.onMessage('act',act)
  setTimeout(()=>{o.onMessage('ready',sync);o.onMessage('act',act);sync()},250)
  setInterval(()=>{
- if(!B)return
+ if(!B||path!==m.getString('path'))return
  const sid=currentSid()
  if(sid!==sourceSid){
  sourceSid=sid;playing=null
@@ -545,10 +436,9 @@ event.on('iina.window-loaded',init)
 event.on('iina.file-loaded',()=>{init();load();setTimeout(()=>s.show(),500)})
 async function chooseSub(row,manual=true,select=true,id=++scanId){
  if(!row)return false
- if(row.link){if(prefs.online)u.open(row.link);return true}
  try{
  const cues=await readChoice(row,id)
- if(id!==scanId||!cues.length)throw Error()
+ if(id!==scanId||path!==m.getString('path')||!cues.length)throw Error()
  applySubs(row,cues,manual,select);return true
  }catch(e){if(id===scanId&&disabledTools.has('subs'))note(helperError('subs').message);else if(manual&&id===scanId)note(tr('Cannot read subtitle · check access, encoding and timestamps','读取失败，请检查文件权限、编码和时间轴'));return false}
 }

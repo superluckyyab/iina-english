@@ -14,7 +14,8 @@ int swr_convert(SwrContext*,uint8_t**,int,const uint8_t**,int);
 }
 // Each process reads only the requested interval and exits. PCM stays in memory.
 int main(int argc,char** v){
- if(argc!=8||v[1][0]!='/')return 2;
+ whisper_log_set([](enum ggml_log_level,const char*,void*){},nullptr);
+ if(argc!=7||v[1][0]!='/')return 2;
  int stream=atoi(v[2]);double start=atof(v[3]),end=atof(v[4]);
  if(!(start>=0&&end>start&&end-start<=29))return 2;
  AVFormatContext* in=nullptr;AVDictionary* opt=nullptr;
@@ -47,7 +48,7 @@ int main(int argc,char** v){
   }
   av_packet_unref(pkt);
  }
- FILE *out=fopen(v[7],"wx");if(!out)return 8;
+ FILE *out=stdout;
  auto cp=whisper_context_default_params();cp.use_gpu=false;
  auto ctx=whisper_init_from_file_with_params(v[6],cp);if(!ctx)return 9;
  auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
@@ -60,5 +61,5 @@ int main(int argc,char** v){
    fprintf(out,"%.3f\t%s\n",start+tok.t0*.01,whisper_full_get_token_text(ctx,i,j));
   }
  }
- fclose(out);whisper_free(ctx);
+ fflush(out);whisper_free(ctx);
 }

@@ -1,6 +1,6 @@
 // Sample five windows. Band-limit the centre channel (or stereo mix)
 // to speech frequencies and return only 50 ms log energy values.
-if(argc==5){
+if(argc==4&&!strcmp(argv[3],"energy")){
  if(st->codecpar->codec_type!=AVMEDIA_TYPE_AUDIO||ctx->duration<30000000)return 9;
  GET(avcodec_find_decoder); GET(avcodec_alloc_context3); GET(avcodec_parameters_to_context);
  GET(avcodec_open2); GET(avcodec_send_packet); GET(avcodec_receive_frame); GET(av_frame_alloc);
@@ -9,7 +9,7 @@ if(argc==5){
  AVCodecContext *d=p_avcodec_alloc_context3(c);
  if(!c||!d||p_avcodec_parameters_to_context(d,st->codecpar)<0||p_avcodec_open2(d,c,NULL)<0)return 10;
  AVFrame *fr=p_av_frame_alloc(); AVPacket *pkt=p_av_packet_alloc();
- FILE *out=fopen(argv[3],"wx");if(!out)return 7;
+ FILE *out=stdout;
  double base=ctx->start_time==AV_NOPTS_VALUE?0:ctx->start_time/1e6;
  double duration=ctx->duration/1e6;
  int count=FFMIN(800,(int)(duration*4));
@@ -44,5 +44,5 @@ if(argc==5){
  for(int i=0;i<count;i++)fprintf(out," %.1f",10*log10(1e-12+e[i]/400));
  fprintf(out,"\n");
  }
- return fclose(out);
+ return fflush(out);
 }

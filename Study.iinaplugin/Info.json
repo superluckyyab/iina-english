@@ -4,19 +4,14 @@
     "name": "Local Study"
   },
   "identifier": "local.english.study",
-  "version": "2.3.0",
+  "version": "2.5.0",
   "entry": "main.js",
   "sidebarTab": {
     "name": "Study"
   },
-  "allowedDomains": [
-    "commons.wikimedia.org",
-    "api.opensubtitles.com"
-  ],
   "permissions": [
-    "network-request",
     "file-system",
     "video-overlay"
   ],
-  "description": "Find subtitles, search lines and replay sentences"
+  "description": "Local subtitles, text selection, offline sync and sentence replay"
 }
